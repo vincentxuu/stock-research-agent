@@ -16,6 +16,7 @@ analyst，Synthesis 彙整並強制產生反方論點——而每個 LLM 結論�
 | M1 三 analyst 平行 | ✅ | technical / sentiment / fundamental 同一 superstep 平行 fan-out，join edge fan-in |
 | M2 回測問責 | ✅ | 回測節點、台股成本、PIT、決策落盤、deterministic ATR 目標／止損 policy |
 | M3 打磨 | ✅ | eval、walk-forward、反思、雙模型、Langfuse trace/成本、FastAPI、Cloudflare Containers 公開部署與 demo 均完成 |
+| M4 可信輸出 | 🟨 | hash-addressed evidence snapshot 與數字引用護欄已完成；台股事件／籌碼深化與台指期仍為選配 |
 
 實測（2330，2 年資料）：同款因子訊號回測 12 筆、勝率 67%、單筆期望值 3.14%（含成本）、
 最大回撤 -8.4%；當日僅觸發 1/3 訊號 → 結論 `watch`（信心 0.47）。
@@ -37,7 +38,7 @@ Walk-forward baseline（2330，5 年）：15 folds、OOS 8 筆、勝率 50%、�
 - pool / Signal Lottery — 自建回測引擎經驗 → `tools/backtest.py` 驗證節點
 
 對標分析見 `docs/similar-projects.md`；完整設計決策文件 `docs/architecture.md`
-（含「自寫 agent loop vs LangGraph」的取捨）尚在 M3 backlog。
+已記錄「自寫 agent loop vs LangGraph」的取捨、trust boundaries 與目前限制。
 
 ## Quick start
 
@@ -71,7 +72,7 @@ LLM 以 role 分層：輿情分類這類 LLM-backed analyst call 預設
 
 ## LLM trace 與單次成本
 
-決策 artifact schema v2 保留每個 logical LLM call 的 role/purpose/model、provider attempts、
+決策 artifact schema v3 保留每個 logical LLM call 的 role/purpose/model、provider attempts、
 sanitized failure type、latency、input/output/cache tokens 與 provider-reported cost。失敗訊息、
 prompt、API keys 與 authorization 不會被放進 trace。
 
@@ -120,6 +121,9 @@ supervisor ─┬─▶ technical ──▶ backtest ──▶ reflection ─┐
   synthesis 被禁止給出樂觀結論。
 - **價格 policy 不交給 LLM**：只有 `buy_candidate` 會以訊號日 ATR(14) 產生
   2 ATR 止損與 2R 目標，公式和 policy ID 一起落盤，可以用相同規則歷史重放。
+- **數字引用不交給 LLM**：程式先把可信 structured scalar 建成帶 SHA-256 ID 的 evidence
+  snapshot；LLM 只能引用 `{{fact.id}}`，由 output guard 展開真值。裸數字、未知 citation 或
+  中文數量詞會使整份 LLM prose 被拒絕，改用規則式報告，驗證結果隨 artifact/API 回傳。
 
 ## 為什麼回測會騙人（以及本專案如何防）
 

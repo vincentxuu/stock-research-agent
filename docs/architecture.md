@@ -38,15 +38,17 @@ CLI / FastAPI research(symbol, question, model config)
 
 `stock-agent research` 解析 CLI flag 與環境變數後建立 `ModelConfig`，再以
 `ResearchState` 呼叫編譯後的 LangGraph。graph 回傳 Pydantic 結構；CLI 顯示報告，並在有
-`Decision` 時寫入 timestamped artifact。artifact schema v2 同時保存 decision、reflection、
-resolved LLM config、observability trace 與最終報告。
+`Decision` 時寫入 timestamped artifact。artifact schema v3 同時保存 decision、reflection、
+hash-addressed market-data snapshot、report validation、resolved LLM config、observability trace
+與最終報告。
 
 同一天重跑會產生不同 timestamp 的檔案，不覆寫舊決策。reflection 讀取同日多份日誌時只採
 最新有效決策進行績效反思，但原始檔仍保留。
 
 FastAPI `POST /research` 共用同一個 graph 與 schema，可以 request-level 覆寫雙模型，
 但不寫決策 artifact。`GET /health` 是不觸發行情或 LLM provider 的 liveness check。
-容器化邊界與尚未完成的公開上雲步驟見 `docs/deployment.md`。
+FastAPI 已透過 Cloudflare Containers 公開部署；Worker 是認證邊界，公開 `/health` 與 `/docs`，
+並以 Bearer token 保護 `/research`。容器與操作邊界見 `docs/deployment.md`。
 
 ## Agent 與 graph
 
@@ -57,7 +59,7 @@ FastAPI `POST /research` 共用同一個 graph 與 schema，可以 request-level
 superstep；因此彼此沒有資料依賴的 analyst 可平行執行。
 
 - `technical`：從 yfinance 取得兩年日 OHLCV，計算多因子訊號及總分，並將 DataFrame 放入
-  process-local cache。
+  當次 `ResearchState`；同代號 concurrent run 不共用 mutable cache。
 - `sentiment`：只讀 `data/sentiment/{symbol}.json` 離線快取。有貼文時嘗試一次 batched
   LLM 分類；沒有貼文則回傳 `method=none`，LLM 失敗或輸出格式不合法則改用詞典分類。
 - `fundamental`：向 FinMind 讀取月營收與三大法人買賣超；各資料集可獨立失敗，錯誤會成為
@@ -82,6 +84,18 @@ superstep；因此彼此沒有資料依賴的 analyst 可平行執行。
 ATR(14)，止損距離為 2 ATR，目標距離為 2R，進場規則是次一交易日開盤。
 `watch` / `avoid` 不產生可執行價位。政策 ID、訊號日、參考價、ATR 與風報比都寫入
 `Decision.price_plan`，因此 LLM 只能解讀，不能發明數字。
+
+### Evidence snapshot 與數字引用護欄
+
+Synthesis 前由程式把 technical、sentiment、fundamental、backtest、reflection、decision 與
+price policy 的可信 scalar 建成 canonical evidence manifest。每個 fact 有穩定 ID、來源欄位、
+顯示值與分類；完整 manifest 和各來源內容分別計算 SHA-256。貼文 snippet、上游 error note、
+technical free-text detail、decision reason 等文字不會進入可信 facts。
+
+LLM 只能輸出 `{{fact.id}}` placeholder，不能自行寫阿拉伯數字、中文數量詞或未知 ID。
+Output guard 驗證通過後才由程式原子展開 snapshot 值並附 fact ID；任何違規都丟棄整份 LLM
+prose、回退到 deterministic template，並以 `ReportValidation` 記錄原因。這保證「被接受報告
+裡的數字從何而來」可稽核；它不保證模型對定性語意或因果關係的解讀一定正確。
 
 ### 為什麼選 LangGraph，而不是自寫 loop
 
@@ -150,9 +164,9 @@ completeness；不送 prompt、完整 report、provider error message 或 creden
 驗證失敗記錄 `auth_failed`，成功後 artifact 保留 trace ID 與可直接開啟的 UI URL。
 這些觀測失敗都不會使研究失敗。
 
-目前沒有 LangSmith exporter。LangGraph/LangChain 的存在不等於 remote tracing 已啟用，文件和
-demo 不應把 Langfuse 本地接線描述成已驗證的 dashboard trace；remote dashboard 仍需有效
-credentials 與實際 export 驗證。
+目前沒有 LangSmith exporter。Langfuse remote export 已用真實 Claude CLI research run 驗證，
+artifact 保存的 trace URL 可直接開啟 dashboard；README 記錄該次 sanitized trace 與成本樣本。
+這項驗證不代表每個執行環境都已設定 credentials，沒有有效 credentials 時仍只保留本地 trace。
 
 ## 回測、walk-forward 與 eval
 
@@ -195,6 +209,7 @@ alpha，以及 absolute/alpha direction 是否命中。尚未成熟、benchmark 
 | Anthropic API / Claude CLI | 明確 provider chain；sanitized attempt；CLI tools/settings/MCP/session 停用 | prompt 會離開本機；model alias、provider 行為與可用性可能改變 |
 | local run artifacts | timestamped append-only 命名；Pydantic decision；schema version | 檔案含完整 report，未加密、未簽章，也沒有跨 process 鎖 |
 | Langfuse | opt-in credentials；post-hoc sanitized metadata；export failure 隔離 | 一旦啟用仍會傳 symbol、direction 和營運 metadata；remote retention 由部署方決定 |
+| LLM 數字引用 | canonical snapshot、fact placeholder、deterministic output guard、違規 fallback | 護欄保證數字來源，不保證模型的定性解讀或因果推論正確 |
 | 歷史評估 | causal factor、next-open entry、成本、non-overlap、完整 horizon | 資料 survivorship/corporate-action vintage、流動性、滑價與成交量衝擊尚未完整建模 |
 
 Secret 只從環境變數讀取，不應放進 run artifact、sentiment cache 或測試 fixture。啟用任何 remote
@@ -203,8 +218,8 @@ provider/exporter 前，執行環境仍須自行管理 secret storage、egress �
 ## 已知限制
 
 - Supervisor 尚未依問題動態選 analyst；三個 analyst 每次固定 dispatch。
-- 技術 OHLCV 使用 module-global、process-local cache，以 symbol 為 key；尚未針對同 process
-  同 symbol 的 concurrent research 做隔離，也不是持久化 data snapshot。
+- 技術 OHLCV 隔離在單次 `ResearchState`，同 symbol concurrent research 有 regression test；
+  snapshot 會隨 API/artifact 回傳，但仍不是可重抓的 vendor vintage archive。
 - Live fundamental 資料沒有綁定研究日的 PIT snapshot；golden eval 因此只評估 deterministic
   technical/backtest decision，不重播歷史輿情或基本面。
 - Yahoo adjusted history 可在日後重抓時改變。Run card hash 只能辨識本次 DataFrame，不能重建
@@ -212,9 +227,11 @@ provider/exporter 前，執行環境仍須自行管理 secret storage、egress �
 - 回測固定費率，尚未包含 bid-ask spread、滑價、漲跌停無法成交、容量、股利現金流與個別券商
   折扣；最大回撤按已平倉交易 equity 計算，不是逐日 mark-to-market。
 - ATR 價格 policy 尚未納入逐日 high/low 觸價回測，且沒有下單、portfolio sizing 或 risk budget。
-- FastAPI 已容器化，但尚未建立外部服務；目前也沒有 auth、rate limit、queue 或 request budget。
+- FastAPI 已透過 Cloudflare Containers 建立外部服務，Worker 以 Bearer token 保護 `/research`；
+  目前仍沒有 rate limit、queue 或 request budget，因此公開部署維持 `STOCK_AGENT_NO_LLM=1`。
 - API 路徑沒有 provider-reported USD cost 時只會顯示 unknown，沒有版本化定價表估算。
-- Langfuse remote trace 尚需 credentials 和 dashboard 驗證；目前也沒有 LangSmith exporter。
+- Langfuse remote trace 已以真實 research run 完成 dashboard 驗證；其他環境仍需各自設定有效
+  credentials，目前也沒有 LangSmith exporter。
 - 只有 graph 產生 `Decision` 時 CLI 才寫 run artifact；technical branch 完全失敗的執行目前
   不會留下完整 local trace。
 - Observability 是 post-hoc，且有 credentials 時 Langfuse export 發生在本地寫檔之前。若

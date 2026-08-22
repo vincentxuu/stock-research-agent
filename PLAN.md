@@ -124,7 +124,7 @@ stock-research-agent/
 - [x] Walk-forward 切窗＋每次回測產出 run card：rolling 252-session train 選 threshold、63-session non-overlap OOS test、完整持有期、交易明細/資料 hash/參數/指標/警告落盤；2026-08-22 2330 baseline 15 folds、OOS 8 筆、勝率 50%、期望值 -0.44%（小樣本）
 - [x] 決策日誌＋已實現報酬反思：append-only 日誌；成熟舊決策以次日開盤→第 20 個未來 session 收盤重算，同日期 0050 淨報酬/alpha/absolute+alpha 方向命中注入 synthesis；壞檔/未成熟/基準缺資料均降級
 - [x] 雙模型分層：LLM-backed analyst 預設 Haiku 4.5、synthesis 預設 Sonnet 5；role env 或 CLI flags 可切、舊 `STOCK_AGENT_MODEL` 相容、API 異常降級 CLI/template，決策 artifact 保留 configured + actual provider/model/role metadata
-- [x] Trace/token/單次研究成本：artifact schema v2 + sanitized Langfuse exporter；2026-08-22 2330 synthesis 實測 Claude CLI/Sonnet 5、36.387s、provider-reported US$0.029088，Langfuse remote trace 已驗證
+- [x] Trace/token/單次研究成本：artifact schema v3 + sanitized Langfuse exporter；2026-08-22 2330 synthesis 實測 Claude CLI/Sonnet 5、36.387s、provider-reported US$0.029088，Langfuse remote trace 已驗證
 - [x] FastAPI endpoint：`POST /research {"symbol": "2330"}` + `GET /health`，支援 request-level 雙模型覆寫
 - [x] docs/architecture.md：LangGraph 取捨、graph/data flow、fallback、observability、PIT/eval 與 trust boundaries
 - [x] 可靠性：API → CLI → template/lexicon fallback；graph 成功/降級/負期望值/行情失敗契約測試
@@ -133,7 +133,7 @@ stock-research-agent/
 
 ### M4（backlog，視面試時程）
 - [ ] 台股特化分析師：籌碼分析師（三大法人/融資融券/借券）、事件監控（處置股/除權息/法說會）——對應 astock 的在地角色方法論
-- [ ] 驗證資料快照 anti-hallucination contract：分析師引用的數字必須來自程式化快照
+- [x] 驗證資料快照 anti-hallucination contract：可信 structured scalar 產生 canonical SHA-256 snapshot；LLM 只能用 fact placeholder，裸數字／未知 ID 強制 fallback；artifact/API 保留 snapshot 與 validation，且同代號 concurrent run 不共用 OHLCV state
 - [ ] 內部推理英文、最終報告繁中（低成本保推理品質）
 - [ ] LoRA/SFT 小專案（獨立於本專案，對準宏穩 fine-tuning 加分項與面試提問）
 - [ ] 台指期擴充：FinMind TaiwanFutures 資料源＋期貨成本模型（期交稅 0.002%、無證交稅、保證金槓桿）——宏穩主力商品含台期權，架構已 market-agnostic，缺的只是資料源與成本模型

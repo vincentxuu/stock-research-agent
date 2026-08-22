@@ -12,7 +12,9 @@
 
 - M0/M1/M2 完成，含 deterministic `atr_2r_v1` 目標價/止損 schema（LLM 不產價）
 - M3：eval、walk-forward/run card、報酬反思、雙模型、Langfuse remote trace/成本、graph reliability、FastAPI、architecture doc 與 Cloudflare Containers 公開部署已完成
+- M4：hash-addressed evidence snapshot 與 deterministic numeric citation guard 已完成；artifact schema v3
 - demo GIF/MP4：已產生於 `docs/`，涵蓋公開 health、API auth、研究結果與 Langfuse evidence
+- public repo：`https://github.com/vincentxuu/stock-research-agent`（`main`）
 - 求職主線的其他待辦（履歷、LinkedIn 重寫、pca 公開與否）不在本 repo，見下方記憶。
 
 ## 驗證方式（改完必跑）
@@ -34,6 +36,8 @@ uv run stock-agent trace runs/<decision>.json           # sanitized local LLM tr
 - state：全 Pydantic（`graph/state.py`）；平行節點共寫的欄位要加 reducer（`errors` 已是範例）。
 - 回測紀律不可退讓：causal 因子、次日開盤進場、台股成本（手續費 1.425‰×2＋證交稅 3‰）、
   持倉不重疊、小樣本掛警告。tests/test_backtest.py 的 look-ahead 測試護著這件事。
+- LLM report 的數字只能透過 `{{fact.id}}` 引用 `MarketDataSnapshot`；禁止把裸數字驗證降級成
+  prompt 建議。違規輸出必須 fallback，並保留 `ReportValidation` 供 API/artifact 稽核。
 - LLM 一律走 `stock_agent/llm.py` 的 provider chain（API → claude CLI → None），不要在其他
   模組直接 import langchain 或呼叫 subprocess。LLM-backed analyst 用 `analyst` role、最後摘要用
   `synthesis` role；`STOCK_AGENT_NO_LLM=1` 是測試/demo 開關（0 不會停用）。
@@ -52,5 +56,4 @@ uv run stock-agent trace runs/<decision>.json           # sanitized local LLM tr
 ## 下一步（依優先序）
 
 1. 求職主線：履歷＋LinkedIn 重寫（比 M3 優先，職缺開著）
-2. GitHub remote 建立與推送（本目錄原先沒有 `.git` metadata）
-3. M4 backlog 見 PLAN.md（台股特化分析師、台指期擴充、LoRA 小專案）
+2. M4 backlog 見 PLAN.md（台股特化分析師、台指期擴充、LoRA 小專案）
