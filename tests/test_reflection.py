@@ -115,6 +115,6 @@ def test_prompt_contains_structured_history_without_old_free_text():
     )
     prompt = _build_prompt(ResearchState(symbol="2330", reflection=reflection))
     assert "2024-08-24" in prompt
-    assert '"alpha"' in prompt
+    assert "reflection.items.0.alpha" in prompt
     assert "OLD REPORT MUST NOT LEAK" not in prompt
     assert "降低過度自信或校正理由" in prompt

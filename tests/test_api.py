@@ -3,7 +3,13 @@ import asyncio
 import httpx
 
 from stock_agent import api
-from stock_agent.graph.state import Decision, LLMCall
+from stock_agent.graph.state import (
+    Decision,
+    EvidenceFact,
+    LLMCall,
+    MarketDataSnapshot,
+    ReportValidation,
+)
 
 
 def _decision() -> Decision:
@@ -27,6 +33,26 @@ class FakeGraph:
         return {
             "report": "# 2330 研究快報\n\n> 僅供研究，不構成投資建議。",
             "decision": _decision(),
+            "snapshot": MarketDataSnapshot(
+                symbol="2330",
+                as_of="2026-08-22",
+                snapshot_id="a" * 64,
+                facts=[
+                    EvidenceFact(
+                        id="decision.confidence",
+                        category="decision",
+                        source_field="decision.confidence",
+                        value=0.4,
+                        unit="percent",
+                        display="40.00%",
+                    )
+                ],
+                source_hashes={"decision": "b" * 64},
+            ),
+            "report_validation": ReportValidation(
+                status="verified",
+                cited_fact_ids=["decision.confidence"],
+            ),
             "errors": ["資料源降級"],
             "llm_calls": [
                 LLMCall(
@@ -91,6 +117,12 @@ def test_post_research_runs_graph_with_request_model_overrides(monkeypatch):
     body = response.json()
     assert body["symbol"] == "2330"
     assert body["decision"]["direction"] == "watch"
+    assert body["snapshot"]["snapshot_id"] == "a" * 64
+    assert body["report_validation"] == {
+        "status": "verified",
+        "cited_fact_ids": ["decision.confidence"],
+        "violations": [],
+    }
     assert body["errors"] == ["資料源降級"]
     assert body["llm_config"] == {
         "analyst_model": "cheap-request",

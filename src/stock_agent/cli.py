@@ -77,10 +77,16 @@ def research(
             calls=calls,
             cost_summary=cost_summary,
         )
+        snapshot = result.get("snapshot")
+        report_validation = result.get("report_validation")
         payload = {
-            "schema_version": 2,
+            "schema_version": 3,
             "created_at": created_at,
             "decision": decision.model_dump(),
+            "market_data_snapshot": snapshot.model_dump() if snapshot is not None else None,
+            "report_validation": report_validation.model_dump()
+            if report_validation is not None
+            else None,
             "reflection": result.get("reflection").model_dump()
             if result.get("reflection") is not None
             else None,

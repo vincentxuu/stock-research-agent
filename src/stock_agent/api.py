@@ -13,7 +13,9 @@ from stock_agent.graph.state import (
     Decision,
     FundamentalReport,
     LLMCall,
+    MarketDataSnapshot,
     ReflectionReport,
+    ReportValidation,
     ResearchState,
     SentimentReport,
     TechnicalReport,
@@ -51,6 +53,8 @@ class ResearchResponse(BaseModel):
     fundamental: FundamentalReport | None
     backtest: BacktestReport | None
     reflection: ReflectionReport | None
+    snapshot: MarketDataSnapshot | None
+    report_validation: ReportValidation | None
     errors: list[str]
     llm_config: ModelSelection
     llm_calls: list[LLMCall]
@@ -94,6 +98,8 @@ def research(request: ResearchRequest) -> ResearchResponse:
         fundamental=result.get("fundamental"),
         backtest=result.get("backtest"),
         reflection=result.get("reflection"),
+        snapshot=result.get("snapshot"),
+        report_validation=result.get("report_validation"),
         errors=result.get("errors", []),
         llm_config=ModelSelection(
             analyst_model=model_config.analyst_model,

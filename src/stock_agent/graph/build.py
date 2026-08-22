@@ -19,7 +19,13 @@ import pandas as pd
 from langgraph.graph import END, StateGraph
 
 from stock_agent import llm
-from stock_agent.graph.state import Decision, LLMCall, ReflectionReport, ResearchState
+from stock_agent.graph.state import (
+    Decision,
+    LLMCall,
+    ReflectionReport,
+    ReportValidation,
+    ResearchState,
+)
 from stock_agent.tools.backtest import backtest_score_strategy
 from stock_agent.tools.fundamental import fetch_fundamentals
 from stock_agent.tools.indicators import score_technicals
@@ -27,8 +33,11 @@ from stock_agent.tools.market_data import MarketDataError, fetch_ohlcv
 from stock_agent.tools.price_policy import build_price_plan
 from stock_agent.tools.reflection import build_reflection_report, load_decision_log
 from stock_agent.tools.sentiment import analyze_sentiment_with_trace, load_cached_posts
-
-_OHLCV_CACHE: dict[str, object] = {}
+from stock_agent.tools.snapshot import (
+    build_market_data_snapshot,
+    render_evidence_manifest,
+    validate_and_render_report,
+)
 
 ANALYSTS = ["technical", "sentiment", "fundamental"]
 
@@ -71,8 +80,10 @@ def technical_analyst(state: ResearchState) -> dict:
         df = fetch_ohlcv(state.symbol, period="2y")
     except MarketDataError as exc:
         return {"errors": [str(exc)]}
-    _OHLCV_CACHE[state.symbol] = df
-    return {"technical": score_technicals(state.symbol, df)}
+    return {
+        "technical": score_technicals(state.symbol, df),
+        "market_data": df,
+    }
 
 
 def sentiment_analyst(
@@ -91,7 +102,7 @@ def fundamental_analyst(state: ResearchState) -> dict:
 
 
 def backtest_node(state: ResearchState) -> dict:
-    df = _OHLCV_CACHE.get(state.symbol)
+    df = state.market_data
     if state.technical is None or df is None:
         return {}
     threshold = max(15, int(state.technical.max_score * 0.45))
@@ -104,7 +115,7 @@ def reflection_node(state: ResearchState) -> dict:
         return {
             "reflection": ReflectionReport(symbol=state.symbol, notes=notes or ["尚無舊決策可反思"])
         }
-    asset_df = _OHLCV_CACHE.get(state.symbol)
+    asset_df = state.market_data
     if asset_df is None:
         return {
             "reflection": ReflectionReport(
@@ -197,19 +208,21 @@ def build_decision(
 
 
 def _build_prompt(state: ResearchState) -> str:
+    snapshot = state.snapshot or build_market_data_snapshot(state, state.market_data)
     return (
-        "你是台股研究員。根據技術面評分、輿情、法人籌碼/營收，以及『同款訊號的歷史回測』"
+        "你是台股研究員。只能根據下方 verified evidence snapshot，綜合技術面、輿情、"
+        "法人籌碼/營收，以及『同款訊號的歷史回測』"
         "產出研究摘要（繁體中文），必須包含：結論、依據、回測數據如何支持或削弱結論、"
         "以及一段反方論點（devil's advocate）。回測期望值為負時嚴禁給出樂觀結論。"
         "歷史決策反思只是過往結果，不是當次未來資料；若過去方向未命中，"
         "必須說明當次如何降低過度自信或校正理由。"
         "不構成投資建議。\n\n"
-        f"技術面：{state.technical.model_dump_json() if state.technical else '缺失'}\n"
-        f"輿情：{state.sentiment.model_dump_json() if state.sentiment else '無資料'}\n"
-        f"基本面/籌碼：{state.fundamental.model_dump_json() if state.fundamental else '無資料'}\n"
-        f"回測：{state.backtest.model_dump_json() if state.backtest else '未執行'}\n"
-        f"歷史決策反思：{state.reflection.model_dump_json() if state.reflection else '無資料'}\n"
-        f"結構化決策：{state.decision.model_dump_json() if state.decision else '無'}\n\n"
+        "數值輸出契約：不得自行輸出阿拉伯數字、日期、百分比或中文數量詞。"
+        "需要引用數值時，只能原樣輸出 snapshot 中的 {{fact.id}} placeholder；"
+        "系統會在驗證後展開真值。不要使用數字編號清單。任何裸數字或未知 placeholder"
+        "都會使整份輸出被拒絕。\n\n"
+        f"Verified evidence snapshot（snapshot_id={snapshot.snapshot_id}）：\n"
+        f"{render_evidence_manifest(snapshot)}\n\n"
         f"使用者問題：{state.question or '（無，做一般波段評估）'}"
     )
 
@@ -292,10 +305,11 @@ def _template_report(state: ResearchState) -> str:
 
 
 def synthesis(state: ResearchState, model_config: llm.ModelConfig | None = None) -> dict:
-    cached = _OHLCV_CACHE.get(state.symbol)
-    market_data = cached if isinstance(cached, pd.DataFrame) else None
+    market_data = state.market_data if isinstance(state.market_data, pd.DataFrame) else None
     decision = build_decision(state, market_data=market_data)
     state = state.model_copy(update={"decision": decision})
+    snapshot = build_market_data_snapshot(state, market_data)
+    state = state.model_copy(update={"snapshot": snapshot})
     generation = llm.generate_result(
         _build_prompt(state), role="synthesis", config=model_config
     )
@@ -307,13 +321,36 @@ def synthesis(state: ResearchState, model_config: llm.ModelConfig | None = None)
         and state.backtest.n_trades
         and state.backtest.avg_net_return <= 0
     )
-    report = (
-        generation.content
-        if generation.content and not negative_expectancy
-        else _template_report(state)
-    )
+    validation: ReportValidation
+    errors: list[str] = []
+    if generation.content and not negative_expectancy:
+        verified_report, validation = validate_and_render_report(generation.content, snapshot)
+        if verified_report is None:
+            report = _template_report(state)
+            errors.append("LLM 報告未通過 snapshot citation 驗證，已改用規則式報告")
+        else:
+            report = verified_report
+    elif negative_expectancy and generation.content:
+        report = _template_report(state)
+        validation = ReportValidation(
+            status="fallback",
+            violations=["negative_backtest_expectancy"],
+        )
+    else:
+        report = _template_report(state)
+        validation = ReportValidation(
+            status="not_applicable",
+            violations=["llm_output_unavailable"],
+        )
     calls = [_llm_call(generation, "research_synthesis")]
-    return {"decision": decision, "report": report, "llm_calls": calls}
+    return {
+        "decision": decision,
+        "snapshot": snapshot,
+        "report_validation": validation,
+        "report": report,
+        "llm_calls": calls,
+        "errors": errors,
+    }
 
 
 def build_graph(model_config: llm.ModelConfig | None = None):

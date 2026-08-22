@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pandas as pd
+
 from stock_agent import llm
 from stock_agent.graph import build as build_module
 from stock_agent.graph.state import (
@@ -174,6 +179,91 @@ def test_negative_expectancy_cannot_surface_an_optimistic_llm_report(monkeypatch
     assert "期望值為負" in result["decision"].counterpoint
     assert "ROGUE OPTIMISTIC" not in result["report"]
     assert "規則式，未經 LLM 潤飾" in result["report"]
+
+
+def test_uncited_numeric_llm_claim_falls_back_to_verified_template(monkeypatch, tmp_path):
+    _patch_successful_data(monkeypatch, expectancy=0.03)
+    monkeypatch.setattr(build_module, "load_cached_posts", lambda symbol: [])
+    monkeypatch.setattr(
+        llm,
+        "generate_result",
+        lambda *args, **kwargs: llm.GenerationResult(
+            "建議目標價 999 元",
+            "anthropic_api",
+            "deep",
+            "synthesis",
+        ),
+    )
+
+    result = build_module.build_graph().invoke(
+        ResearchState(symbol="2330", decision_log_dir=str(tmp_path))
+    )
+
+    assert "999" not in result["report"]
+    assert "規則式，未經 LLM 潤飾" in result["report"]
+    assert result["report_validation"].status == "fallback"
+    assert result["report_validation"].violations
+    assert any("snapshot citation" in error for error in result["errors"])
+
+
+def test_concurrent_same_symbol_runs_keep_their_own_market_snapshot(monkeypatch, tmp_path):
+    frames = iter(
+        [
+            pd.DataFrame(
+                {
+                    "open": [close] * 40,
+                    "high": [close + 2] * 40,
+                    "low": [close - 2] * 40,
+                    "close": [close] * 40,
+                    "volume": [1_000] * 40,
+                },
+                index=pd.bdate_range("2026-01-01", periods=40),
+            )
+            for close in (100.0, 200.0)
+        ]
+    )
+    fetch_lock = threading.Lock()
+    score_barrier = threading.Barrier(2)
+
+    def fetch(*args, **kwargs):
+        with fetch_lock:
+            return next(frames)
+
+    def score(symbol, frame):
+        score_barrier.wait(timeout=5)
+        return _technical_report().model_copy(update={"close": float(frame["close"].iloc[-1])})
+
+    monkeypatch.setattr(build_module, "fetch_ohlcv", fetch)
+    monkeypatch.setattr(build_module, "score_technicals", score)
+    monkeypatch.setattr(
+        build_module,
+        "backtest_score_strategy",
+        lambda *args, **kwargs: _backtest(0.03),
+    )
+    monkeypatch.setattr(build_module, "fetch_fundamentals", lambda symbol: _fundamentals())
+    monkeypatch.setattr(build_module, "load_cached_posts", lambda symbol: [])
+    monkeypatch.setattr(build_module, "load_decision_log", lambda *args: ([], []))
+    monkeypatch.setattr(
+        llm,
+        "generate_result",
+        lambda *args, **kwargs: llm.GenerationResult(
+            None, None, "deep", "synthesis", status="disabled"
+        ),
+    )
+
+    def run():
+        return build_module.build_graph().invoke(
+            ResearchState(symbol="2330", decision_log_dir=str(tmp_path))
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: run(), range(2)))
+
+    observed = sorted(
+        (result["technical"].close, result["decision"].price_plan.reference_price)
+        for result in results
+    )
+    assert observed == [(100.0, 100.0), (200.0, 200.0)]
 
 
 def test_invalid_symbol_market_data_failure_still_returns_structured_result(

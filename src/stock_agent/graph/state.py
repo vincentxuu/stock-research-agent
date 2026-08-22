@@ -6,10 +6,55 @@ Every analyst returns a Pydantic model, never free text — downstream nodes
 
 from __future__ import annotations
 
+import math
 import operator
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+class EvidenceFact(BaseModel):
+    """One scalar value that report prose may cite through its stable ID."""
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$")
+    category: str
+    source_field: str
+    value: str | int | float | bool
+    unit: str | None = None
+    display: str
+
+    @field_validator("value")
+    @classmethod
+    def reject_non_finite_value(cls, value: str | int | float | bool):  # noqa: PYI041
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("evidence values must be finite")
+        return value
+
+
+class MarketDataSnapshot(BaseModel):
+    """Canonical, hash-addressed evidence available to the synthesis model."""
+
+    schema_version: Literal[1] = 1
+    symbol: str
+    as_of: str
+    snapshot_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    facts: list[EvidenceFact]
+    source_hashes: dict[str, str]
+
+    @model_validator(mode="after")
+    def reject_duplicate_fact_ids(self):
+        ids = [fact.id for fact in self.facts]
+        if len(ids) != len(set(ids)):
+            raise ValueError("evidence fact IDs must be unique")
+        return self
+
+
+class ReportValidation(BaseModel):
+    """Auditable outcome of validating LLM prose against an evidence snapshot."""
+
+    status: Literal["verified", "fallback", "not_applicable"] = "not_applicable"
+    cited_fact_ids: list[str] = Field(default_factory=list)
+    violations: list[str] = Field(default_factory=list)
 
 
 class TechnicalSignal(BaseModel):
@@ -162,6 +207,9 @@ class ResearchState(BaseModel):
     backtest: BacktestReport | None = None
     reflection: ReflectionReport | None = None
     decision: Decision | None = None
+    market_data: Any = Field(default=None, exclude=True, repr=False)
+    snapshot: MarketDataSnapshot | None = None
+    report_validation: ReportValidation = Field(default_factory=ReportValidation)
     report: str = ""
     decision_log_dir: str = "runs"
     llm_calls: Annotated[list[LLMCall], operator.add] = []
