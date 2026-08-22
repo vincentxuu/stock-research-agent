@@ -7,8 +7,8 @@ boundary and forwards accepted requests to a `basic` container running FastAPI o
 - Public endpoints: `GET /health`, `GET /docs`
 - Protected endpoint: `POST /research` with `Authorization: Bearer <RESEARCH_API_TOKEN>`
 - Cloudflare application ID: `a0370cf3-3ba3-495c-bf26-7638c153534f`
-- Deployed Worker version: `4dfdc5ca-19a0-4ac0-8127-02a4aaf966bf`
-- Container image digest: `sha256:b892e8f9f70c96f51fa72fb5c309cb33b79fecfcecbe5a8c200882d58c27f58e`
+- Deployed Worker version: `9bd8b68a-d59b-4b01-8b30-74c7ac154f8f`
+- Container image digest: `sha256:697d0e4795890f1c347b88f6b236b6a7b9d3aa6eb77cceb75af30e146db9a293`
 
 The current public deployment sets `STOCK_AGENT_NO_LLM=1`. It demonstrates the full market-data,
 analysis, backtest, reflection, and API path without exposing a paid LLM call to internet traffic.
