@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "stock-research-agent",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-08-22",
+  "compatibility_flags": ["nodejs_compat"],
+  "containers": [
+    {
+      "name": "stock-research-api",
+      "class_name": "StockResearchContainer",
+      "image": "./Dockerfile",
+      "instance_type": "basic",
+      "max_instances": 1,
+      "rollout_step_percentage": 100
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STOCK_RESEARCH",
+        "class_name": "StockResearchContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["StockResearchContainer"]
+    }
+  ],
+  "vars": {
+    "STOCK_AGENT_NO_LLM": "1",
+    "LANGFUSE_BASE_URL": "https://jp.cloud.langfuse.com"
+  },
+  "secrets": {
+    "required": [
+      "RESEARCH_API_TOKEN",
+      "LANGFUSE_PUBLIC_KEY",
+      "LANGFUSE_SECRET_KEY"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": { "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  }
+}

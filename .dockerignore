@@ -1,0 +1,15 @@
+.git
+.venv
+.pytest_cache
+.ruff_cache
+__pycache__
+*.pyc
+.env
+.env.*
+runs
+run_cards
+evals/results
+.research
+tests
+docs
+data

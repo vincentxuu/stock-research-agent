@@ -1,0 +1,40 @@
+[project]
+name = "stock-research-agent"
+version = "0.1.0"
+description = "LangGraph multi-agent research system for Taiwan stocks — technical, sentiment, and fundamental analysts with backtest-verified conclusions"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "langgraph>=0.2",
+    "langchain-anthropic>=0.3",
+    "pydantic>=2.7",
+    "pandas>=2.2",
+    "yfinance>=0.2.40",
+    "typer>=0.12",
+    "rich>=13.7",
+    "requests>=2.34.2",
+    "langfuse>=4.14.4",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-dotenv>=1.2.3",
+]
+
+[project.scripts]
+stock-agent = "stock_agent.cli:app"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+    "pytest>=8.0",
+    "ruff>=0.5",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/stock_agent"]
+
+[tool.ruff]
+line-length = 100

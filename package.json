@@ -1,0 +1,29 @@
+{
+  "name": "stock-research-agent-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cf:types": "wrangler types",
+    "cf:check": "tsc --noEmit && wrangler deploy --dry-run",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "latest"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "latest",
+    "typescript": "latest",
+    "wrangler": "latest"
+  },
+  "version": "1.0.0",
+  "description": "**A backtest-accountable research agent for Taiwan equities.**",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

@@ -1,0 +1,10 @@
+{"id":"2330-2022-10-11","symbol":"2330","as_of":"2022-10-11","horizon_sessions":20,"expected_outcome":"flat","note":"固定歷史切點；20 交易日、含台股成本"}
+{"id":"2330-2023-01-03","symbol":"2330","as_of":"2023-01-03","horizon_sessions":20,"expected_outcome":"up","note":"固定歷史切點；20 交易日、含台股成本"}
+{"id":"2330-2024-01-02","symbol":"2330","as_of":"2024-01-02","horizon_sessions":20,"expected_outcome":"up","note":"固定歷史切點；20 交易日、含台股成本"}
+{"id":"2454-2023-04-06","symbol":"2454","as_of":"2023-04-06","horizon_sessions":20,"expected_outcome":"down","note":"固定歷史切點；20 交易日、含台股成本"}
+{"id":"2454-2024-01-02","symbol":"2454","as_of":"2024-01-02","horizon_sessions":20,"expected_outcome":"flat","note":"固定歷史切點；20 交易日、含台股成本"}
+{"id":"2317-2023-01-03","symbol":"2317","as_of":"2023-01-03","horizon_sessions":20,"expected_outcome":"up","note":"固定歷史切點；20 交易日、含台股成本"}
+{"id":"2317-2024-04-01","symbol":"2317","as_of":"2024-04-01","horizon_sessions":20,"expected_outcome":"flat","note":"固定歷史切點；20 交易日、含台股成本"}
+{"id":"0050-2022-10-03","symbol":"0050","as_of":"2022-10-03","horizon_sessions":20,"expected_outcome":"down","note":"固定歷史切點；20 交易日、含台股成本"}
+{"id":"0050-2023-10-02","symbol":"0050","as_of":"2023-10-02","horizon_sessions":20,"expected_outcome":"down","note":"固定歷史切點；20 交易日、含台股成本"}
+{"id":"0050-2024-08-05","symbol":"0050","as_of":"2024-08-05","horizon_sessions":20,"expected_outcome":"up","note":"固定歷史切點；20 交易日、含台股成本"}

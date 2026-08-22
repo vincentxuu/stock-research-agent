@@ -1,0 +1,17 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+runs/
+run_cards/
+evals/results/
+.research/
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
