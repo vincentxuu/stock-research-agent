@@ -1,179 +1,298 @@
+<div align="center">
+
 # Stock Research Agent
 
 **A backtest-accountable research agent for Taiwan equities.**
 
-LangGraph multi-agent 台股研究系統：Supervisor **平行**派遣技術面 / 輿情 / 籌碼營收三位
-analyst，Synthesis 彙整並強制產生反方論點——而每個 LLM 結論都要先過「同款訊號的歷史
-回測」這一關。沒被歷史驗證過的結論只是意見，不是研究。
+[![CI](https://github.com/vincentxuu/stock-research-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/vincentxuu/stock-research-agent/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Status](https://img.shields.io/badge/status-M3_done_M4_in_progress-orange.svg)
 
-> 僅供研究與教學，不構成投資建議。
+[Quick start](#quick-start) · [Deploy](#deploy-to-cloudflare) · [Capabilities](#capabilities-at-a-glance) · [Architecture](#how-it-works) · [Backtest discipline](#why-backtests-lie-and-how-this-project-guards-against-it) · [Docs](#documentation)
 
-## 現況（2026-08-22）
+[English](README.md) · [繁體中文](README.zh-TW.md)
 
-| 里程碑 | 狀態 | 內容 |
-|---|---|---|
-| M0 骨架 | ✅ | LangGraph graph + CLI + yfinance 台股資料（`.TW`/`.TWO` fallback） |
-| M1 三 analyst 平行 | ✅ | technical / sentiment / fundamental 同一 superstep 平行 fan-out，join edge fan-in |
-| M2 回測問責 | ✅ | 回測節點、台股成本、PIT、決策落盤、deterministic ATR 目標／止損 policy |
-| M3 打磨 | ✅ | eval、walk-forward、反思、雙模型、Langfuse trace/成本、FastAPI、Cloudflare Containers 公開部署與 demo 均完成 |
-| M4 可信輸出 | 🟨 | hash-addressed evidence snapshot 與數字引用護欄已完成；台股事件／籌碼深化與台指期仍為選配 |
+</div>
 
-實測（2330，2 年資料）：同款因子訊號回測 12 筆、勝率 67%、單筆期望值 3.14%（含成本）、
-最大回撤 -8.4%；當日僅觸發 1/3 訊號 → 結論 `watch`（信心 0.47）。
+A LangGraph multi-agent research system for Taiwan stocks: a supervisor fans out
+technical / sentiment / fundamentals analysts **in parallel**, and synthesis
+aggregates their findings with mandatory counter-arguments — but every LLM
+conclusion must first survive a historical backtest of the same signal. A
+conclusion that history has not validated is an opinion, not research.
 
-Golden eval baseline（10 個台股歷史切點）：5/10（50%）；10/10 靜態 labels 與 Yahoo
-行情重算一致。這是改進前的誠實基準，不是已調參後的績效宣稱。
+> [!IMPORTANT]
+> This project is for research and education only and is not investment advice.
+> Price data comes from Yahoo and is re-pulled after the fact — it is not a PIT
+> vintage snapshot. When a walk-forward fold has fewer than 10 trades, the run
+> card explicitly marks the statistics as not representative.
+
+## Measured baselines
+
+- **Single research run** (2330, 2 years of data): 12 backtested trades from the
+  same factor signals, 67% win rate, 3.14% expectancy per trade (net of costs),
+  max drawdown -8.4%; only 1 of 3 signals fired that day → verdict `watch`
+  (confidence 0.47).
+- **Golden eval baseline** (10 historical Taiwan-market cut points): 5/10 (50%);
+  all 10 static labels reconcile with recomputed Yahoo prices. This is an honest
+  pre-improvement baseline, not a post-tuning performance claim.
+- **Walk-forward baseline** (2330, 5 years): 15 folds, 8 OOS trades, 50% win
+  rate, -0.44% expectancy per trade (net of costs). With fewer than 10 trades,
+  the run card explicitly flags the statistics as not representative.
 
 ![Public API and Langfuse demo](docs/demo.gif)
 
-Walk-forward baseline（2330，5 年）：15 folds、OOS 8 筆、勝率 50%、單筆期望值
--0.44%（含成本）。交易數低於 10，run card 會明確標示「統計不具代表性」。
+## Capabilities at a glance
 
-## 為什麼有這個專案
-
-把三個既有 side project 收斂成 agent 工具生態系：
-
-- [swing-screener](https://github.com/vincentxuu) — 台股多因子技術評分 → `tools/indicators.py`
-- threads-scraper — Threads 輿情抓取 → `tools/sentiment.py`（離線快取，絕不 live 爬）
-- pool / Signal Lottery — 自建回測引擎經驗 → `tools/backtest.py` 驗證節點
-
-對標分析見 `docs/similar-projects.md`；完整設計決策文件 `docs/architecture.md`
-已記錄「自寫 agent loop vs LangGraph」的取捨、trust boundaries 與目前限制。
+| Node | What it does | Current execution path |
+| --- | --- | --- |
+| technical | Multi-factor technical scoring with ATR risk levels | Programmatic snapshot; no LLM call |
+| sentiment | Threads sentiment classification | Offline cache `data/sentiment/{symbol}.json`, never crawled live; LLM-backed lexicon classification |
+| fundamental | Institutional flows / monthly revenue | FinMind open data; failures degrade into report notes |
+| backtest | Point-in-time replay of the same signals | Causal factors, next-open entry, Taiwan cost model |
+| reflection | Realized-return review (stock vs 0050) | Only evaluates past decisions that already have 20 future trading days |
+| synthesis | Direction / confidence / rationale + mandatory counter-arguments | LLM (role: synthesis); numbers may only be cited via `{{fact.id}}` |
 
 ## Quick start
 
+Requirements: Python 3.12+ and [uv](https://docs.astral.sh/uv/). The LLM layer
+can be skipped entirely for offline runs.
+
 ```bash
+git clone https://github.com/vincentxuu/stock-research-agent.git
+cd stock-research-agent
 uv sync
-uv run stock-agent research 2330
-uv run stock-agent research 2330 -q "現在適合波段進場嗎？"
-uv run stock-agent research 2330 --analyst-model claude-haiku-4-5 --synthesis-model claude-sonnet-5
-uv run stock-agent walk-forward 2330
+```
+
+Run your first research report (offline rule-based path, no LLM spend):
+
+```bash
+STOCK_AGENT_NO_LLM=1 uv run stock-agent research 2330
+```
+
+When LLMs are enabled they are layered by role: LLM-backed analyst calls default
+to `claude-haiku-4-5` and final synthesis defaults to `claude-sonnet-5`.
+Technical, fundamental, and backtest remain programmatic snapshots — no extra
+LLM calls just to be "multi-agent".
+
+Every role walks the same provider chain and drops one level when a layer is
+missing:
+
+1. `ANTHROPIC_API_KEY` → Anthropic API
+2. Local Claude Code CLI (`claude --print`, headless, tools disabled)
+3. Analysts degrade to lexicons; synthesis degrades to a rule-based report
+
+Model precedence: CLI flags → `STOCK_AGENT_ANALYST_MODEL` /
+`STOCK_AGENT_SYNTHESIS_MODEL` → legacy `STOCK_AGENT_MODEL` → role defaults.
+`STOCK_AGENT_NO_LLM=1` forces the offline path. Every decision JSON records the
+resolved config and the provider/model/role that actually succeeded; a provider
+failure never pretends to be a successful call.
+
+### HTTP API and live demo
+
+```bash
 uv run uvicorn stock_agent.api:app --reload
 ```
 
-HTTP API：`GET /health`、`POST /research`與 `GET /docs`。Docker 與公開部署邊界見
-[`docs/deployment.md`](docs/deployment.md)。Cloudflare Containers 線上健康檢查：
-[`stock-research-agent.vincent-xu-work.workers.dev/health`](https://stock-research-agent.vincent-xu-work.workers.dev/health)。
-`/research` 需要 Bearer token；公開服務目前以 `STOCK_AGENT_NO_LLM=1` 避免未預期的 LLM 費用。
+Endpoints: `GET /health`, `POST /research`, interactive docs at `GET /docs`.
+Cloudflare Containers live health check:
+[`stock-research-agent.vincent-xu-work.workers.dev/health`](https://stock-research-agent.vincent-xu-work.workers.dev/health).
+`/research` requires a Bearer token; the public service currently runs with
+`STOCK_AGENT_NO_LLM=1` to avoid unexpected LLM spend. Docker and public
+deployment boundaries are covered in [`docs/deployment.md`](docs/deployment.md).
 
-LLM 以 role 分層：輿情分類這類 LLM-backed analyst call 預設
-`claude-haiku-4-5`，最終 synthesis 預設 `claude-sonnet-5`。技術面、基本面與回測仍是
-程式化快照，不會為了「多 agent」而多呼叫 LLM。
+## Deploy to Cloudflare
 
-每個 role 都走同一 provider chain，缺一層就降一層：
+The public deployment targets Cloudflare Workers + Containers; health checks,
+auth boundaries, and build details are documented in
+[`docs/deployment.md`](docs/deployment.md). To verify the container locally:
 
-1. `ANTHROPIC_API_KEY` → Anthropic API
-2. 本機 Claude Code CLI（`claude --print`，headless、工具停用）
-3. analyst 降級 lexicon；synthesis 降級規則式報告
+```bash
+docker build -t stock-research-agent .
+docker run --rm -p 8080:8080 stock-research-agent
+curl http://localhost:8080/health
+```
 
-模型優先序是 CLI flags → `STOCK_AGENT_ANALYST_MODEL` / `STOCK_AGENT_SYNTHESIS_MODEL`
-→ 舊版 `STOCK_AGENT_MODEL` → role defaults。`STOCK_AGENT_NO_LLM=1` 可強制離線路徑。
-每份決策 JSON 都保留 resolved config 與實際成功的 provider/model/role，provider 失敗不會假裝成功呼叫。
+## LLM trace and per-run cost
 
-## LLM trace 與單次成本
+Decision artifact schema v3 records every logical LLM call's role/purpose/model,
+provider attempts, sanitized failure type, latency, input/output/cache tokens,
+and provider-reported cost. Failure messages, prompts, API keys, and
+authorization headers never enter the trace.
 
-決策 artifact schema v3 保留每個 logical LLM call 的 role/purpose/model、provider attempts、
-sanitized failure type、latency、input/output/cache tokens 與 provider-reported cost。失敗訊息、
-prompt、API keys 與 authorization 不會被放進 trace。
+Measured on 2026-08-22, default 2330 research run (no sentiment posts, so only
+the synthesis call fired):
 
-2026-08-22 實測 2330 預設研究（無輿情貼文，因此僅有 synthesis call）：
+- provider/model: Claude CLI / `claude-sonnet-5`
+- latency: 36.387s
+- provider-reported usage: input 2, cache creation 1,419, output 2,151 tokens
+- provider-reported total cost: **US$0.029088**
+- [Langfuse trace (sanitized metadata)](https://jp.cloud.langfuse.com/project/cmqq0p2u9000aad0eqb0bvvfb/traces/3d98a4a1873f40f6b5f3beff86e53a6b)
 
-- provider/model：Claude CLI / `claude-sonnet-5`
-- latency：36.387s
-- provider-reported usage：input 2、cache creation 1,419、output 2,151 tokens
-- provider-reported total cost：**US$0.029088**
-- [Langfuse trace（sanitized metadata）](https://jp.cloud.langfuse.com/project/cmqq0p2u9000aad0eqb0bvvfb/traces/3d98a4a1873f40f6b5f3beff86e53a6b)
-
-這是一次實際執行樣本，不是固定定價承諾。可用下列指令查看本地 trace：
+This is one real execution sample, not a fixed-pricing promise. Inspect local
+traces with:
 
 ```bash
 uv run stock-agent trace runs/observability-smoke/<decision>.json
 ```
 
-Langfuse exporter 已接線，會上傳 sanitized symbol/direction/call metadata/usage/cost，不上傳
-prompt 或報告內文。需在執行環境設定 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`，
-自建環境另設 `LANGFUSE_BASE_URL`。未設 credentials 時會明確記錄
-`credentials_missing`，不會阻斷研究。
-本機可將變數寫入已忽略的 `.env`；CLI 與 FastAPI 會自動載入，但不會覆蓋
-同名的 shell 環境變數。
-上傳前會先驗證 host/project credentials；成功時 CLI 直接印出 Langfuse
-trace URL，artifact 也會保留 `trace_id` 與 `trace_url`。
+The Langfuse exporter uploads sanitized symbol/direction/call metadata,
+usage, and cost — never prompts or report bodies. Set `LANGFUSE_PUBLIC_KEY` and
+`LANGFUSE_SECRET_KEY` in the execution environment; self-hosted setups also set
+`LANGFUSE_BASE_URL`. Missing credentials are logged as `credentials_missing`
+and never block research. Locally you can put these in an ignored `.env`; the
+CLI and FastAPI auto-load it without overriding same-named shell variables.
+Credentials are validated against the host/project before upload; on success
+the CLI prints the Langfuse trace URL and the artifact keeps `trace_id` and
+`trace_url`.
 
-選配資料源：
+Optional data sources:
 
-- 輿情：用 threads-scraper 預抓貼文，存成 `data/sentiment/{代號}.json`（`[{"text": ...}, ...]`）
-- 籌碼/營收：FinMind 開放資料，免 token 可用，設 `FINMIND_TOKEN` 提高流量上限
+- Sentiment: pre-fetch posts with threads-scraper into
+  `data/sentiment/{symbol}.json` (`[{"text": ...}, ...]`)
+- Flows/revenue: FinMind open data works without a token; set `FINMIND_TOKEN`
+  for higher rate limits
 
-## 架構
+## Why this project?
 
-```
+- **Three side projects converge into one agent tool ecosystem**:
+  [swing-screener](https://github.com/vincentxuu) (Taiwan multi-factor technical
+  scoring → `tools/indicators.py`), threads-scraper (Threads scraping →
+  `tools/sentiment.py`), and pool / Signal Lottery (homegrown backtest engine →
+  `tools/backtest.py`).
+- **The Taiwan niche is deliberate**: US-stock LLM agent projects are saturated
+  (TradingAgents has nearly 100k stars) while Taiwan equities remain empty on
+  GitHub; institutional flows, margin trading, and disposition-stock regimes are
+  depth a generic framework cannot provide.
+- **Agent conclusions must be held accountable by backtests**: synthesis is
+  forbidden from optimistic verdicts when expectancy is negative — this project
+  is a systematic answer to the classic quant interview question "the backtest
+  looks great but live trading loses money."
+
+See `docs/similar-projects.md` for benchmarking against similar projects;
+`docs/architecture.md` records the design decisions including "hand-written
+agent loop vs LangGraph" trade-offs, trust boundaries, and current limitations.
+
+## Run modes
+
+| Mode | Best for | Entry point |
+| --- | --- | --- |
+| Local uv | Development and evaluation | [Quick start](#quick-start) |
+| Docker | Single-container verification | `docker build -t stock-research-agent .` |
+| Cloudflare Containers | Public demo / API | [Deploy to Cloudflare](#deploy-to-cloudflare) |
+
+## How it works
+
+```text
 supervisor ─┬─▶ technical ──▶ backtest ──▶ reflection ─┐
             ├─▶ sentiment ──────────────┼─▶ synthesis ─▶ report + append-only runs/
-            └─▶ fundamental ────────────┘  （含反方論點）  （結構化決策落盤）
-            （三 analyst 平行 fan-out）
+            └─▶ fundamental ────────────┘  (counter-args)  (structured decision on disk)
+            (three analysts fan out in parallel)
 ```
 
-- **平行 fan-out**：三位 analyst 在同一 superstep 執行，延遲是 max() 不是 sum()——
-  對比 TradingAgents 的串行分析師鏈（其 `graph/setup.py` 可證）。
-- **結構化輸出**：每個 analyst 回傳 Pydantic model；最終決策（方向/信心/理由/反方論點）
-  以 timestamped JSON append-only 落盤 `runs/`，agent 的判斷紀錄可回頭檢驗。
-- **回測問責**：技術訊號在 synthesis 之前先被 point-in-time 重放，期望值為負時
-  synthesis 被禁止給出樂觀結論。
-- **價格 policy 不交給 LLM**：只有 `buy_candidate` 會以訊號日 ATR(14) 產生
-  2 ATR 止損與 2R 目標，公式和 policy ID 一起落盤，可以用相同規則歷史重放。
-- **數字引用不交給 LLM**：程式先把可信 structured scalar 建成帶 SHA-256 ID 的 evidence
-  snapshot；LLM 只能引用 `{{fact.id}}`，由 output guard 展開真值。裸數字、未知 citation 或
-  中文數量詞會使整份 LLM prose 被拒絕，改用規則式報告，驗證結果隨 artifact/API 回傳。
+- **Parallel fan-out**: the three analysts execute in the same superstep, so
+  latency is max() not sum() — contrast with TradingAgents' serial analyst chain
+  (verifiable in its `graph/setup.py`).
+- **Structured output**: every analyst returns a Pydantic model; the final
+  decision (direction/confidence/rationale/counter-arguments) lands as
+  timestamped append-only JSON under `runs/`, so the agent's judgments can be
+  audited later.
+- **Backtest accountability**: technical signals are replayed point-in-time
+  before synthesis; when expectancy is negative, synthesis is forbidden from an
+  optimistic verdict.
+- **Price policy stays out of the LLM**: only a `buy_candidate` gets a 2-ATR
+  stop and 2R target derived from signal-day ATR(14); the formula and policy ID
+  land together on disk and can be replayed historically with identical rules.
+- **Number citation stays out of the LLM**: the program first builds trusted
+  structured scalars into an evidence snapshot with SHA-256 IDs; the LLM may
+  only reference `{{fact.id}}` and an output guard expands ground truth. Bare
+  numbers, unknown citations, or Chinese quantifiers reject the entire LLM prose
+  in favor of the rule-based report, with validation results returned through
+  the artifact and API.
 
-## 為什麼回測會騙人（以及本專案如何防）
+## Why backtests lie (and how this project guards against it)
 
-| 陷阱 | 後果 | 本專案的處理 |
+| Pitfall | Consequence | This project's handling |
 |---|---|---|
-| 前視偏差（look-ahead） | 用了訊號當下不可能拿到的資料，績效虛高 | 因子全部是 causal 序列；收盤訊號**次日開盤**才進場 |
-| 忽略交易成本 | 高頻進出的策略紙上賺錢、實盤虧損 | 內建台股成本模型：手續費 1.425‰×2 + 賣出證交稅 3‰ |
-| 重疊持倉灌水 | 同一段行情被重複計入，交易數與勝率虛胖 | 持倉不重疊，持有期間的新訊號一律忽略 |
-| 小樣本過度自信 | 5 筆交易的「80% 勝率」毫無意義 | 交易數 < 10 明確標警告，並壓低決策信心上限 |
+| Look-ahead bias | Uses data impossible to know at signal time; inflated performance | All factors are causal series; close signals enter at the **next day's open** |
+| Ignoring transaction costs | High-frequency strategies profit on paper, lose live | Built-in Taiwan cost model: fee 1.425‰ × 2 + securities transaction tax 3‰ on sells |
+| Overlapping positions | The same price move counted repeatedly; inflated trade count and win rate | Positions never overlap; new signals during a holding period are ignored |
+| Small-sample overconfidence | An "80% win rate" over 5 trades means nothing | Fewer than 10 trades raises an explicit warning and caps decision confidence |
 
-（這也是量化面試經典題「回測很好但實盤虧損的可能原因」——本專案就是照著答案設計的。）
+## Walk-forward and run cards
 
-## Walk-forward 與 run card
+`stock-agent walk-forward` uses a rolling 252-trading-day train window by
+default, selects the score threshold inside train only by per-trade expectancy,
+then freezes parameters and tests out-of-sample over 63 trading days. Test
+windows do not overlap; signals must enter at the next open and complete their
+full holding period within the same fold — truncated tail trades are never
+counted short.
 
-`stock-agent walk-forward` 預設用 rolling 252 交易日 train window，僅在 train
-中以單筆期望值選擇 score threshold，再凍結參數跑 63 交易日 OOS test。
-Test windows 不重疊；訊號必須次日開盤進場且在同 fold 完成整段持有期，
-尾端不完整交易不會被縮短計入。
+Each run produces a unique JSON in `run_cards/` containing the data SHA-256,
+cost/window parameters, per-fold train/test metrics, OOS trade dates, and
+summary warnings. Yahoo adjusted prices are re-pulled after the fact, not a PIT
+vintage snapshot — the run card preserves that boundary too.
 
-每次執行都會在 `run_cards/` 產生唯一 JSON，含資料 SHA-256、成本/切窗參數、
-每 fold train/test 指標、OOS 交易日期與總結警告。Yahoo adjusted 行情是事後重拉，
-不是 PIT vintage snapshot，run card 也會保留這個邊界。
+## Decision log and realized-return reflection
 
-## 決策日誌與已實現報酬反思
+Research decisions land as timestamped append-only JSON; re-running the same
+day never overwrites. On the next research run for the same symbol, the
+reflection node evaluates only old decisions that already have 20 future trading
+days: next-open entry, exit at the close of the 20th future session, with
+identical entry/exit dates and Taiwan costs applied to both the stock and 0050.
 
-Research 決策以 timestamped JSON append-only 落盤，同日重跑不會再覆寫。下次研究同檔時，
-reflection node 只評估已有 20 個未來交易日的舊決策：次日開盤進場、第 20 個
-未來 session 收盤出場，個股與 0050 用完全相同的進出日期與台股成本。
+Reports show net stock return, net 0050 return, alpha, and whether the original
+`buy_candidate/watch/avoid` verdict was correct in absolute and alpha terms.
+These are past results only; synthesis may use them to temper overconfidence
+but must never treat them as current-period future data.
 
-報告會同時顯示個股淨報酬、0050 淨報酬、alpha，以及當初 `buy_candidate/watch/avoid`
-在絕對與 alpha 方向上是否命中。這些只是過往結果；synthesis 可用來降低過度自信，
-但不得把它當成當次未來資料。
+## Market scope
 
-## 市場範圍
+Focusing on Taiwan cash equities is a deliberate positioning choice, not a
+technical limitation. The graph and backtest layers are market-agnostic; the
+Taiwan futures extension (FinMind TaiwanFutures + futures cost model: futures
+transaction tax 0.002%, no securities tax, margin leverage) is on the roadmap —
+what is missing is a data source and cost model, not architectural change.
 
-聚焦台股現貨是刻意的定位選擇，不是技術限制：美股的 LLM agent 專案已經飽和
-（TradingAgents 近 10 萬星），台股利基在 GitHub 上仍是空白，且台股的在地資料
-（法人籌碼、融資融券、處置股制度）是通用框架給不了的深度。graph 與回測層本身
-market-agnostic；台指期擴充（FinMind TaiwanFutures＋期貨成本模型：期交稅 0.002%、
-無證交稅、保證金槓桿）在 roadmap 上，缺的只是資料源與成本模型，不是架構改動。
+## Project status
 
-## 開發
+- Current version: `0.1.0`; M0–M3 done, M4 in progress.
+- Implemented: parallel three-analyst graph, backtest accountability node,
+  deterministic ATR target/stop policy, golden eval, walk-forward/run cards,
+  realized-return reflection, dual-model provider chain, Langfuse traces/cost,
+  FastAPI, public Cloudflare Containers deployment, hash-addressed evidence
+  snapshot, and numeric citation guard (artifact schema v3).
+- Next: beyond the job-hunt mainline, the M4 backlog covers a Taiwan-specialized
+  analyst, Taiwan futures extension, and a small LoRA project.
+
+| Milestone | Status | Contents |
+|---|---|---|
+| M0 skeleton | ✅ | LangGraph graph + CLI + yfinance Taiwan data (`.TW`/`.TWO` fallback) |
+| M1 three analysts in parallel | ✅ | technical / sentiment / fundamental fan out in one superstep, join edge fan-in |
+| M2 backtest accountability | ✅ | Backtest node, Taiwan costs, PIT, decision persistence, deterministic ATR target/stop policy |
+| M3 polish | ✅ | Eval, walk-forward, reflection, dual models, Langfuse traces/cost, FastAPI, public Cloudflare Containers deployment, and demo all complete |
+| M4 trustworthy output | 🟨 | Hash-addressed evidence snapshot and numeric citation guard done; Taiwan events/flows deepening and Taiwan futures remain optional |
+
+Detailed milestones and planning live in [PLAN.md](PLAN.md).
+
+## Documentation
+
+- [Architecture (design decisions and trust boundaries)](docs/architecture.md)
+- [Deployment (Docker and Cloudflare boundaries)](docs/deployment.md)
+- [Similar projects (benchmarking)](docs/similar-projects.md)
+- [PLAN.md (milestones and backlog)](PLAN.md)
+
+## Development
 
 ```bash
-uv run pytest        # 指標、回測/PIT eval、graph/API、risk policy、LLM trace/cost、行情、輿情、籌碼
+uv run pytest        # indicators, backtest/PIT eval, graph/API, risk policy, LLM trace/cost, prices, sentiment, flows
 uv run ruff check .
 STOCK_AGENT_NO_LLM=1 uv run python evals/run_eval.py
 ```
 
-Golden runner 預設以 Yahoo 重拉固定歷史區間，並將結果寫入
-`evals/results/latest.json`；也可用 `--data-dir` 指定每檔一份 OHLCV CSV，做完全離線重現。
+The golden runner re-pulls fixed historical ranges from Yahoo by default and
+writes results to `evals/results/latest.json`; pass `--data-dir` with one OHLCV
+CSV per symbol for fully offline reproduction.
 
-里程碑與規劃見 [PLAN.md](PLAN.md)。
+## License
+
+This project is licensed under the [MIT License](LICENSE).
