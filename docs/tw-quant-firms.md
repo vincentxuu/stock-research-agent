@@ -13,7 +13,7 @@
 | 問題 | 結論 | 證據強度 |
 |---|---|---|
 | 目標 JD 來自哪裡？ | **宏穩資本（Holdwin Capital）AI Engineer（金融交易）** | **極高**：104 職缺的職責、框架、微調與 C++ 加分條件均逐字吻合 |
-| 哪些職缺最符合「LLM Agent × 金融／量化」？ | **宏穩 AI Engineer、VICI LLM Engineer、Binance AI Agent Engineer、Polymer Capital AI Engineer、BJAK AI Finance Agent** 應列同一首輪；前三者貼量化／交易或 agent harness，後兩者貼投資管理／金融服務 production AI | 高：五份完整 JD 均有 Apply，分別明列 Agent／RAG／LangGraph／MCP／LLM 與金融或投資場景 |
+| 哪些職缺最符合「LLM Agent × 金融／量化」？ | **宏穩、VICI、Binance AI Agent、Polymer AI、BJAK AI Finance Agent、台灣人壽 AI 應用規劃、國泰人壽 GenAI** 應列同一首輪 | 高：七份完整 JD 均有 Apply，明列 Agent／RAG／LangGraph／MCP／multi-agent／LLM 與金融、投資或保險場景 |
 | 備援方向是什麼？ | Binance LLM Data Scientist、Point72 Quantitative Software Developer、WorldQuant Data Scientist、Polymer Data／Full Stack、凱基金控 GenAI 可承接 Agent、pipeline、回測與 ML | 高：本輪均取得仍可 Apply 的完整職缺頁 |
 | 薪資可以怎麼看？ | 宏穩與元大的公開職缺開價約 150–400 萬、200–400 萬；其他數字多為歷史徵才、匿名回報或公司宣傳 | 僅能看量級，**不可直接比較總包** |
 
@@ -21,12 +21,12 @@
 
 | 優先序 | 對象 | 為什麼 | 投遞前先確認 |
 |---|---|---|---|
-| 首輪並投 | **宏穩 AI Engineer、VICI LLM Engineer、Binance AI Agent Engineer、Polymer AI Engineer、BJAK AI Finance Agent** | 覆蓋 Agent × 量化、Agentic RAG／MCP、投資管理 Risk & Quant 與金融服務 workflow；可共用 production Agent 主履歷 | 宏穩／VICI 的量化落地；Binance 的 agent harness；Polymer 的團隊邊界；BJAK 的金融場景偏保險／營運而非交易 |
+| 首輪並投 | **宏穩、VICI、Binance AI Agent、Polymer AI、BJAK AI Finance Agent、台灣人壽 AI 應用規劃、國泰人壽 GenAI** | 覆蓋 Agent × 量化、agent harness、投資管理與保險／金融流程；可共用 production Agent 主履歷 | 分別確認量化落地、模型工作占比、保險／客服流程，以及年資與 hybrid 要求 |
 | 條件式首輪 | **Binance Research Data Scientist、Jade Quant Researcher** | 前者直接做金融 LLM、multi-agent 與 agent eval；後者把 AI-native workflow 接到策略研究與回測 | Binance 偏核心 ML research、論文與數學門檻高；Jade 要 3+ 年且重真實投資研究 |
 | 工程／ML 第二梯 | **Binance LLM Data Scientist、Point72 Quantitative Software Developer、WorldQuant Data Scientist、Polymer Data／Full Stack、宏穩 ML Engineer、凱基金控 GenAI** | 可把資料 pipeline、回測框架、LLM／ML 與 production engineering 直接轉譯 | 各自有碩士、C++／分散式、3–5 年資歷、GPU inference 或金融平台門檻 |
 | 量化研究延伸 | **Timeline、WorldQuant QR、Point72 QR、Kronos QR Graduate Program** | 有初階或金融經驗非必要的入口，也保留外商品牌與量化研究密度 | 數學、研究成果、英文與交易測驗門檻；不要把 LLM 當主敘事 |
 
-若目標明確是「LLM Agent × 金融／量化」，不必把宏穩當成單一賭注：**宏穩、VICI、Binance AI Agent、Polymer AI、BJAK AI Finance Agent 應同輪投遞**，Binance Research Data Scientist 與 Jade 則依核心 ML／策略研究條件決定是否上調。最後志願排序仍要等面試確認團隊、職務存續性與實際 offer。雇主範圍也不只 prop shop，還包括加密平台、hedge fund／multi-manager、券商金控與資產管理，詳見第 2 節。
+若目標明確是「LLM Agent × 金融／量化」，不必把宏穩當成單一賭注：**上述七個 Agent／GenAI 職應同輪投遞**，Binance Research Data Scientist 與 Jade 則依核心 ML／策略研究條件決定是否上調。最後志願排序仍要等面試確認團隊、職務存續性與實際 offer。雇主範圍也不只 prop shop，還包括加密平台、hedge fund／multi-manager、券商金控、保險與資產管理，詳見第 2 節。
 
 ---
 
@@ -106,9 +106,12 @@
 - **元大證券 計量交易部（歷史快照，待確認）**：2026-08-12 的 104 搜尋結果曾列「資深量化研究員暨交易員」，年薪 200–400 萬（3 年以上經驗），職責含預測模型、data-driven trading signal、高頻策略設計與維護、模擬與實盤測試。本輪 [104 搜尋頁](https://www.104.com.tw/jobs/search?keyword=高頻交易) 未渲染職缺卡，無法確認仍收件。
 - **凱基證券自營部（業務確認、職缺待確認）**：官網可確認其現貨、期貨整合的跨市場交易平台與多元策略；Groundlane 搜尋恢復後也完整讀到 [高頻交易軟體工程師](https://tw.linkedin.com/jobs/view/%E9%AB%98%E9%A0%BB%E4%BA%A4%E6%98%93%E8%BB%9F%E9%AB%94%E5%B7%A5%E7%A8%8B%E5%B8%AB-at-%E5%87%B1%E5%9F%BA%E8%AD%89%E5%88%B8-kgi-securities-4324824400) JD，內容含 C／C++ 交易所連線、與 trader 研究市場／策略及維運交易系統，但頁面標示 8 個月前發布，不能確認仍收件。業務來源：[凱基官網自營業務](https://www.kgi.com.tw/zh-tw/professional-services/proprietarytrading)。
 - **富邦證券（歷史快照，待確認）**：2026-08-19 的 104 搜尋結果曾列「高頻交易即時監控與風險控管」，偏 HFT／電子交易監控與資料分析；本輪未取得個別 JD 或 Apply 入口。
-- **統一證券（歷史快照，待確認）**：2026-08-11 的 1111 搜尋曾列 XQXS 量化交易開發工程師；本輪 [1111 搜尋頁](https://www.1111.com.tw/search/job?ks=量化交易工程師) 只顯示載入殼，不能證明仍開放。
 - **永豐金證券（業務背景、職缺待確認）**：經營散戶程式交易生態（API 下單、量化體驗館）；目前只有 [圖靈金融轉載數位時代](https://www.turingfinancial.com.tw/news/) 的業務背景，沒有可核對的官方職缺永久連結。
 - **凱基金控高頻交易主機維運（歷史快照，待確認）**：過去 104 曾列 Linux／OCP infra 職，本輪未取得目前職缺正文。
+- **中信證券（目前）**：[自營計量交易員](https://www.104.com.tw/job/8yye3)做權證造市／避險、行情資料與交易系統優化；[ETF 造市／策略交易](https://www.104.com.tw/job/8fh2x)則要求 ETF 實務。前者至少 1 年交易或程式經驗，對 Python／SQL 工程背景較友善。
+- **元大期貨（目前）**：[自營部交易員](https://www.104.com.tw/job/87vf0)涵蓋期貨／選擇權策略研究、模型、風控與執行；頁面欄位寫經歷不拘，但 JD 內文明列至少 1 年市場交易經驗，本文採較嚴格門檻。
+- **玉山證券（目前）**：同時有 [多元策略交易員](https://www.104.com.tw/job/7u4gk)與 [ETF 策略交易員](https://www.104.com.tw/job/8v66u)；前者含量化、價差／套利、回測與下單整合，後者偏 ETF 造市／避險，分別要求約 3 年與 2 年相關經驗。
+- **統一證券（目前）**：[XQXS 量化交易開發工程師](https://www.104.com.tw/job/83q31)完整 JD 已取得，要求 2 年以上 XQ／XS 專用經驗；不再列為歷史快照，但對一般 Python quant developer 仍有專用工具硬門檻。
 
 ### 2.5 資產管理、私人投資平台與金融科技
 
@@ -120,6 +123,8 @@
 | **BlackRock、Invesco、JPMorgan Asset Management**／ETF 與指數投資 | ETF 投組、資本市場、前台營運與平台職 | 有 Python、自動化、交易分析或模型工作，但核心仍是 ETF 投組、產品或營運經驗與本地證照 |
 | **凱基金控**／金融控股 | 金融 GenAI 工程、新興科技研究與 PoC | 可用 Agent／RAG 經驗進入大型金融組織；不能據此推定是券商自營或 alpha 研究職 |
 | **Neo One Capital**／半導體投資 | Senior Investment Manager | 屬產業投資、盡調與投後管理路線；6+ 年投資經驗門檻高，非量化備援 |
+| **Anti Capital**／proprietary trading | HFT Trader／Market Maker | 可在台北或遠端；直接做 crypto HFT／做市，但要求可驗證 live P&L、C++／Rust 與低延遲執行，不是初階入口 |
+| **HTC、Ally Logistic Property、XinChen Investment**／策略投資與私人資產 | Strategic Investment Analyst、Investment Manager、CIO | 從 AI 輔助投資研究、私募財模到資產配置皆有職缺；年資跨度極大，不能視為同一候選池 |
 | **BTSE、Binance、CoinMarketCap**／加密金融科技 | Agent、LLM、pricing、data 與 trading developer | 技術職密度高，但 crypto domain、production agent、模型推論或資深 Java 會成為主要篩選條件 |
 
 這一類雇主的公司身分不能只靠職缺文案推定。Polymer、Jade、Neo One 與 hermeneutic 等非典型公司，投遞前應確認**合約雇主、工作地、基金／自營資金性質、監管實體與獎金口徑**；本文只把已完整取得的雇主刊登 JD 當作「目前職缺」證據。
@@ -139,6 +144,8 @@
 | **首輪** | [Binance AI Agent Engineer](https://tw.linkedin.com/jobs/view/ai-agent-engineer-at-binance-4455627369) | 台北；目前 | Agentic RAG、multi-hop retrieval、multi-agent、memory／context、MCP、benchmark／eval、prompt-injection defense | 1+ 年 production LLM／RAG／Agent；要能談 agent harness、可靠性與安全，不只框架 demo |
 | **首輪** | [Polymer Capital AI Engineer — Risk & Quant Analytics](https://tw.linkedin.com/jobs/view/ai-engineer-analyst-risk-quant-analytics-at-polymer-capital-4433094442) | 台北；目前 | LLM 產品端到端開發、Python／C#／TypeScript、CI/CD，直接服務投資管理環境 | JD 未明列 Agent／回測；要確認產品使用者、金融資料邊界與實際模型工作占比 |
 | **首輪** | [BJAK Applied AI Engineer — AI Finance Agent](https://www.linkedin.com/jobs/view/4448916768) | 台北；目前；hybrid | Python backend、LLM／Agent／RAG、workflow automation、eval／monitoring／fallback，直接做金融服務產品 | 場景偏保險、客服、CRM、理賠、續保與營運，不是量化交易；需每週至少 3 天進辦公室 |
+| **首輪** | [台灣人壽／中信金控 客服 AI 應用規劃人員](https://www.104.com.tw/job/8wg99) | 台北南港；目前；3+ 年 | 理賠／核保／契變 multi-agent workflow、RAG、規則引擎／RPA、human-in-the-loop；Python、REST、LangChain／LlamaIndex／AutoGen | 高度命中 Agent 與金融流程，但偏保險客服／營運，不是交易；需準備領域流程與人工覆核設計 |
+| **首輪** | [國泰人壽／國泰金控 生成式 AI 工程師](https://www.104.com.tw/job/8gh9r) | 台北大安；目前 | GenAI／RAG／Agent、低延遲 inference、prompt framework／API gateway、multi-agent、部署監控；MCP／ADK／A2A 加分 | 技術重疊極高；需確認職等／年資、模型部署深度及保險內部使用場景 |
 | **條件式首輪** | [Binance Pioneer Talent Program — Research Data Scientist](https://tw.linkedin.com/jobs/view/pioneer-talent-program-research-data-scientist-at-binance-4403919087) | 台北；目前；0–5 年 | 金融場景 LLM、multi-agent coordination、RLVR、test-time scaling、agent eval 與 prompt-injection robustness | 碩／博為主、核心 ML 與數學門檻高；頂會論文、訓練 pipeline 經驗強力加分 |
 | **條件式首輪** | [Jade Capitech Quant Researcher](https://tw.linkedin.com/jobs/view/quant-researcher%EF%BD%9Cstrategy-research-development-at-jade-capitech-4449658600) | 前期遠端、後轉台北；目前；年薪 120 萬起 | AI-native research、Python 策略原型、回測偏誤、研究流程資產化 | 3+ 年量化／投資研究／資料科學等經驗；重真實投資判斷與可落地策略 |
 | **LLM 第二梯** | [Binance LLM Data Scientist／Algorithm Engineer](https://tw.linkedin.com/jobs/view/llm-data-scientist-algorithm-engineer-fully-remote-at-binance-4304862406) | 全遠端；LinkedIn 標台北；目前 | RAG、LangGraph／CrewAI／AutoGen、vLLM／SGLang、multi-agent 與 eval | 碩士、2+ 年 DL／NLP、1+ 年 LLM；需核心模型與 GPU inference 證據 |
@@ -166,6 +173,13 @@
 | [Point72／Cubist Quantitative Finance Researcher](https://careers.point72.com/CSJobDetail?jobName=quantitative-finance-researcher&jobCode=CSS-0003552&location=Taipei%20City&locale=English&retURL=/CSCareerSearch) | 台北；目前 | 學術／模型型候選人 | 量化碩博佳；大型資料獨立研究與多語言程式能力 |
 | [Binance Quantitative Researcher — Option](https://tw.linkedin.com/jobs/view/quantitative-researcher-option-at-binance-4270086324) | 台北；目前 | 已做 options pricing／volatility research 者 | 4+ 年；Black-Scholes、Monte Carlo、Heston／SABR、英文 |
 | [Binance Senior Algorithmic Trader／Liquidity Researcher](https://tw.linkedin.com/jobs/view/senior-algorithmic-trader-liquidity-researcher-at-binance-4456091325) | 台北；目前 | 已有 execution／order-book／market microstructure 實績者 | 5+ 年；Python、SQL，C++／Rust 加分 |
+| [Anti Capital HFT Trader／Market Maker](https://sg.linkedin.com/jobs/view/hft-trader-market-maker-new-york-taipei-remote-at-anti-capital-4454766986) | 台北／remote；目前 | 已有 crypto short-horizon／HFT 策略與 live P&L 者 | CEX／DEX、order book／on-chain signal、C++ 或 Rust；面試含長時間 coding test，不是只有回測作品的入口 |
+| [中信證券 自營計量交易員](https://www.104.com.tw/job/8yye3) | 台北南港；目前 | 想從 Python／SQL、行情資料與系統切入權證造市者 | 至少 1 年交易或程式經驗；需補造市、避險與交易績效證據 |
+| [元大期貨 自營部交易員](https://www.104.com.tw/job/87vf0) | 台北；目前；含日／晚班 | 已有期貨／選擇權研究、模型與執行經驗者 | 內文明列至少 1 年市場交易；Python／R／VBA／C++ 加分 |
+| [玉山證券 自營部多元策略交易員](https://www.104.com.tw/job/7u4gk) | 台北；目前 | 量化、價差／套利、回測與下單整合者 | 3 年策略交易及高業／期貨證照，門檻明確 |
+| [玉山證券 自營部 ETF 策略交易員](https://www.104.com.tw/job/8v66u) | 台北；目前 | 已有 ETF 造市／避險或系統整合者 | 2+ 年 ETF 實務；程式能力僅為加分 |
+| [中信證券 ETF 造市／策略交易](https://www.104.com.tw/job/8fh2x) | 台北南港；目前 | ETF 造市、策略與避險研究者 | 2+ 年、英文流利；SQL 加分但不能替代 ETF 經驗 |
+| [統一證券 XQXS 量化交易開發工程師](https://www.104.com.tw/job/83q31) | 台北；目前 | 已使用 XQ／XS 建策略與交易系統者 | 2+ 年 XQ／XS 專用經驗，通用 Python／C++ 背景不一定能直接替代 |
 | [AllianceBernstein Quant Portfolio Manager](https://tw.linkedin.com/jobs/view/quant-portfolio-manager-at-alliancebernstein-4451540761) | 台北；目前 | 已做台股系統化投資與 portfolio management 者 | 3–5 年台股量化、Python／MATLAB／SQL，且需投信投顧登錄資格 |
 | [Optiver Options Trader](https://www.optiver.com/join-us/jobs/institutional-sales-and-trading/taipei/options-trader/) | 台北；目前 | 已有台灣指數／股票選擇權交易績效者 | 波動率與市場微結構；不是工程或 LLM 職 |
 | [Optiver Quantitative Trading Internship 2027](https://www.optiver.com/join-us/jobs/institutional-sales-and-trading/taipei/quantitative-trading-internship-taiwan-2026-2027/) | 台北／部分 Sydney；目前 | 仍具學生資格者 | 大學倒數一或二年、2026 或之後畢業；Python 加分 |
@@ -180,6 +194,9 @@
 | 金融創新／研究 | [凱基金控新興科技發展人員](https://tw.linkedin.com/jobs/view/%E5%87%B1%E5%9F%BA%E9%87%91%E6%8E%A7-%E6%96%B0%E8%88%88%E7%A7%91%E6%8A%80%E7%99%BC%E5%B1%95%E4%BA%BA%E5%93%A1-at-%E5%87%B1%E5%9F%BA%E9%87%91%E6%8E%A7-kgi-financial-4438058286) | 台北；目前 | FinTech、數位資產、RWA、Agentic AI 研究與 PoC；3+ 年，偏研究／簡報／跨單位專案而非工程 |
 | Pricing／交易工程 | [BTSE (Sr.) Quant Developer, Pricing](https://tw.linkedin.com/jobs/view/sr-quant-developer-pricing-at-btse-4457322796) | 台北；目前 | mark price、VWAP／TWAP、時序、低延遲行情與回測；5+ 年 Java 是硬門檻 |
 | 資料分析平台 | [BTSE (Sr.) Data Scientist](https://tw.linkedin.com/jobs/view/sr-data-scientist-at-btse-4416664466) | 台北；目前 | Python／SQL／PySpark／Databricks、資料品質與 metric layer；偏 analytics，不是策略研究 |
+| 機構市場／流動性分析 | [Gate Institutional Market Operations & Analytics Specialist](https://www.linkedin.com/jobs/view/4453023976) | Taiwan；remote-first；目前 | SQL／BI、maker-taker fees、rebates、order-book liquidity；需 3–6 年 market maker／institutional／trading ops 或 exchange BI |
+| 交易資料分析 | [Binance Senior Data Analyst, Trading](https://www.linkedin.com/jobs/view/4442620009) | 台北；目前 | PB-scale data、ML／實驗、SQL／NoSQL、Python／C++／Java 與 BI；3+ 年且 trading／derivatives 經驗是硬條件 |
+| FX／Treasury | [EMQ Foreign Exchange & Treasury Trader](https://www.linkedin.com/jobs/view/4450054869) | 新北；目前頁面可投 | spot／forward／swap、電子交易平台、LP／automated routing、曝險與流動性；3+ 年 FX／treasury，偏企業 treasury 而非 prop alpha |
 | ETF 投組 | [BlackRock Associate, Portfolio Management — Index Investment](https://tw.linkedin.com/jobs/view/associate-portfolio-management-index-investment-at-blackrock-4420988781) | 台北；目前 | ETF 建構、再平衡、避險與 Python automation；3–5 年投組、台灣 ETF 管理資格與本地證照是硬門檻 |
 | ETF 資本市場 | [Invesco AVP, ETF Capital Markets — Taiwan](https://tw.linkedin.com/jobs/view/avp-etf-capital-markets-%E2%80%93-taiwan-taiwan-based-at-invesco-4414642563) | 台北；目前 | 交易／流動性分析、dashboard、Python／VBA／SQL 加分；5+ 年資本市場、交易或投資經驗 |
 | ETF 前台營運 | [Invesco Front Office Operations — Solutions & Index Investing](https://tw.linkedin.com/jobs/view/front-office-operations-senior-associate-solutions-index-investing-apac-at-invesco-4426810482) | 台北；目前 | 再平衡、曝險、tracking error、資料品質與自動化；5 年亞洲 ETF 支援及本地證照 |
@@ -187,14 +204,21 @@
 | 電子交易執行 | [HSBC Associate, Equity Execution Taiwan](https://tw.linkedin.com/jobs/view/associate-equity-execution-taiwan-at-hsbc-4445201949) | 台北；目前 | 機構委託、演算法路由、best execution 與交易成本；需股票交易知識及證券證照 |
 | 初階交易 | [State Street FX Junior Trader](https://tw.linkedin.com/jobs/view/fx-junior-trader-off-at-state-street-4413099748) | 台北；目前；0–2 年 | 報價、book 與交易報告；適合交易入口，但程式與量化不是 JD 核心 |
 | 產業投資 | [Neo One Capital Senior Investment Manager](https://tw.linkedin.com/jobs/view/senior-investment-manager-at-neo-one-capital-4447907056) | 台北南港；目前 | 半導體基金盡調、財模與投後管理；6+ 年投資經驗，與 Agent／量化主軸距離較遠 |
+| 策略投資 × AI | [HTC Strategic Investment Analyst](https://www.linkedin.com/jobs/view/4416337862) | 新北；目前 | private／public assets、估值、DD、deal 與投後；5+ 年，明列日常使用 LLM／AI 做研究、modeling 與 workflow automation 為高度加分 |
+| 私募／不動產投資 | [Ally Logistic Property Investment Manager](https://www.linkedin.com/jobs/view/4357665025) | 台北；目前 | DCF／sensitivity／waterfall、DD、IC memo、IRR 與跨境交易；JD 接受頂尖應屆生，相關實習加分 |
+| 資產配置／CIO | [XinChen Investment CIO](https://www.linkedin.com/jobs/view/cio-at-xinchen-investment-inc-4287891481?_l=en) | 台北；目前 | 全球股票、資產配置、portfolio／risk、fundamental＋quantitative、PE／HF／VC；需 10–20+ 年，只適合極資深候選人 |
+| ETF 基金管理 | [永豐投信 ETF 基金經理人](https://www.104.com.tw/job/89wt4) | 台北；目前 | 投組最佳化、新產品研究／回測／送審與 ETF 行銷；需 2 年投資研究、ETF 經驗，分析師／基金經理資格加分 |
+| ETF 儲備經理 | [中國信託投信 股票 ETF 儲備經理人](https://www.104.com.tw/job/7nr8v) | 台北南港；目前 | ETF 投組、績效、新產品與行銷；須具基金經理人資格及至少 1 年 ETF 管理經驗 |
 | 低延遲 infra | [hermeneutic Investments Senior C++ Engineer](https://tw.linkedin.com/jobs/view/senior-c%2B%2B-engineer-asian-timezones-at-hermeneutic-investments-4432213499) | LinkedIn 標台北；目前頁面可投 | C++17+、lock-free、market data／order routing；需 7+ 年，且公司法域、台灣辦公室與合約實體待核實 |
 
 ### 3.4 目前只能列為待確認
 
-- **元大、富邦、統一、永豐**：本輪未能取得個別職缺正文與 Apply 入口；第 2.4 節的歷史快照不能繼續標成「目前」。**凱基證券**已取得高頻交易軟體工程師完整 JD，但頁面標示 8 個月前發布，仍維持待確認。
+- **元大證券資深量化、富邦 HFT 監控、凱基證券 HFT 工程**：仍只有歷史頁或快照，不能標成目前；但元大期貨、中信證券、玉山證券與統一證券已有其他完整可投 JD，已列入上表。
+- **統一證券 API 交易開發、國泰另一 Agent 職缺 I00025870、元大銀行 AI 應用規劃、中信／台新投信其他 ETF 經理人**：搜尋結果可見，但個別頁正文不完整、登出或逾時，維持待確認。
 - **Stranity**：官方仍列 Senior Golang Dev、FPGA Engineer、AI Researcher，但沒有完整個別 JD；AI Researcher 先索取職責再決定。
 - **UC Capital、Quantrend、SuDo、SQM、明匯、德利、Quant DeVops、遠易通**：本輪沒有足夠的一手職缺頁可證明仍在收件，不納入本週投遞排序。
 - **WOO X**：官方目前只見兩個 affiliate／KOL／broker BD 缺，不是量化或工程職。
+- **Vaucluse Capital Junior Equity Research Analyst**：JD 自述台灣 single family office、台北 on-site，投資全球股票、債券、公募、PE 與 hedge funds；但頁面缺刊登時間與可確認的公司欄位，狀態未知，不計入目前職缺。
 
 **觀察**：LLM Agent × 金融不再只有宏穩一個公開選項。VICI 把 Agent、RAG、回測與 MLOps 放在同一職缺；Binance AI Agent 更接近 production agent harness；Polymer 則讓 AI／資料／平台工程直接進入 Risk & Quant Analytics。傳統資產管理職缺數量不少，但 AB、BlackRock、Invesco 與 JPM 的核心篩選仍是台股投組、ETF、交易、證照或多年金融經驗，不能只靠 LLM 作品集替代。
 
@@ -273,8 +297,8 @@ Market Data Parser（Data team，每日 10TB+ 行情錄製）→ Alpha Modeling�
 
 ### 6.1 投遞前：先完成兩個確認
 
-- 同日打開宏穩 AI Engineer、VICI LLM、Binance AI Agent、Polymer AI 與 BJAK AI Finance Agent 職缺頁，確認 Apply 仍可用；五者可共用 production Agent 主履歷，但摘要與前三個 bullet 要分別對準回測、LLM 系統、agent harness、投資管理 Risk & Quant、金融服務 workflow。
-- 確認自己的主打路線：若強項是 LLM Agent 與資料流程，首投上述五職；若強項是研究 infra／C++，主投 Point72 Quantitative Software Developer；若強項是統計、機率與 alpha，擴投 Jade、Timeline、WorldQuant、Point72 QR 與 Kronos Graduate Program；若已有 ETF／台股投組與證照，再看 AB、BlackRock 與 Invesco。
+- 同日打開第 0 節列出的七個 Agent／GenAI 職缺頁，確認 Apply 仍可用；共用 production Agent 主履歷，但摘要與前三個 bullet 要分別對準量化回測、agent harness、投資管理、金融服務 workflow 或保險流程。
+- 確認自己的主打路線：若強項是 LLM Agent 與資料流程，首投上述七職；若強項是研究 infra／C++，主投 Point72 Quantitative Software Developer；若已有實盤／交易系統經驗，新增中信計量、元大期貨、玉山與 Anti；若已有 ETF／投組與證照，再看永豐投信／中信投信、AB、BlackRock 與 Invesco。
 
 ### 6.2 本週：準備四個可展示案例
 
@@ -302,12 +326,15 @@ Market Data Parser（Data team，每日 10TB+ 行情錄製）→ Alpha Modeling�
 - **Polymer AI／Data／Full Stack**：AI 版講端到端產品與模型生命週期；Data 版講 lineage、品質告警、權限與 audit；Full Stack 版講風控／研究工具的 API、前端與 observability。三者都先確認實際服務投資、交易或風控的比例。
 - **BJAK AI Finance Agent**：用「人工流程 → Agent／規則／human review 分工 → eval／監控／fallback → 可量測營運結果」講 production ownership；先接受它是金融服務／保險流程，不是 alpha 或交易研究職。
 - **凱基金控**：工程職強調金融 GenAI、RAG／Agent、K8s 與可觀測性；新興科技職則改寫成市場／監理研究、PoC 與跨單位推進，不要把後者當成 hands-on AI engineer。
+- **台灣人壽／國泰人壽 AI／GenAI**：台灣人壽版用保險流程、規則引擎、RPA 與 human-in-the-loop；國泰版用低延遲 inference、gateway、multi-agent、MCP／A2A 與部署監控。兩者都不要只展示聊天機器人。
 - **Binance Research Data Scientist**：準備 transformer／post-training、RLHF／RLVR、agent eval、adversarial prompt injection 與嚴謹 ablation；若沒有核心模型訓練或研究輸出，列為挑戰投遞。
 - **Jade／Timeline**：Jade 版主打研究假設、回測偏誤與策略產品化；Timeline 版主打 ML predictive modeling，避免把 LLM 寫成主角。
 - **Point72 Quantitative Software Developer**：把專案翻成 research infra、資料 pipeline、backtesting、CI/CD 與大型 codebase 故事；補強 C++ 與分散式任務調度證據。
 - **Kronos／WorldQuant／Point72 QR／Optiver**：準備全英文面試、C++、機率、研究方法與市場題；不要把它們當成 LLM Agent 的同型職缺。
 - **AB／BlackRock／Invesco／JPM／HSBC／State Street**：先按投組、ETF、電子交易與 dealer 路線篩硬門檻；沒有對應金融經驗或證照時，不因品牌知名就擠掉更貼技能的 Agent／工程職。
-- **元大、富邦、統一、凱基證券自營、永豐**：先取得仍可 Apply 的個別 JD，再投入客製履歷時間；凱基金控 GenAI 職已另列為目前，但不能外推到券商量化團隊。
+- **Anti／Gate／Binance Trading Data／EMQ**：依序對應 live HFT、機構流動性分析、交易資料與 FX／treasury；只有 Anti 是直接 prop trading，其餘不要包裝成 alpha 研究。
+- **HTC／Ally／XinChen**：HTC 適合把 Agent 轉成投資研究 workflow；Ally 是較實際的 private-markets 初階入口；XinChen CIO 只作極資深市場需求參考。
+- **元大證券資深量化、富邦 HFT、凱基證券 HFT、永豐證券**：先取得近期完整 JD 與 Apply，再投入客製履歷時間；不要把元大期貨、其他券商或同金控 GenAI 職外推成這些職位仍在招募。
 - **擎天交易室／Cyphercore**：本次查無可靠公開資料。若名稱來自人脈，先取得公司登記全名再查，不要直接納入投遞排序。
 
 ---
