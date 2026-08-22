@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -92,7 +93,7 @@ def test_benchmark_must_have_same_boundary_dates():
     assert report.matured_decisions == 0
 
 
-def test_corrupt_logs_are_skipped_and_same_day_uses_latest(tmp_path, monkeypatch):
+def test_corrupt_logs_are_skipped_and_same_day_uses_latest(tmp_path):
     log_dir = Path(tmp_path)
     (log_dir / "2330-broken.json").write_text("{", encoding="utf-8")
     old = log_dir / "2330-old.json"
@@ -101,7 +102,8 @@ def test_corrupt_logs_are_skipped_and_same_day_uses_latest(tmp_path, monkeypatch
     new.write_text(
         json.dumps({"decision": _decision("2024-01-02", "buy_candidate").model_dump()})
     )
-    monkeypatch.setattr(Path, "stat", lambda self: type("S", (), {"st_mtime_ns": 2 if self == new else 1})())
+    os.utime(old, ns=(1, 1))
+    os.utime(new, ns=(2, 2))
     decisions, notes = load_decision_log("2330", log_dir)
     assert len(decisions) == 1
     assert decisions[0].direction == "buy_candidate"

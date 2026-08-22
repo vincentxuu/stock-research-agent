@@ -52,6 +52,7 @@ def test_api_success_short_circuits_cli_and_preserves_metadata(monkeypatch):
 def test_api_error_falls_back_to_cli_with_same_role_model(monkeypatch):
     monkeypatch.delenv("STOCK_AGENT_NO_LLM", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(llm.shutil, "which", lambda command: "/usr/bin/claude")
 
     def fail_api(prompt, model):
         raise RuntimeError("provider down")
@@ -80,6 +81,7 @@ def test_no_llm_requires_explicit_truthy_value(monkeypatch, flag, disabled):
     calls = []
     monkeypatch.setattr(llm, "_api", lambda prompt, model: calls.append("api"))
     monkeypatch.setattr(llm, "_cli", lambda prompt, timeout, model: calls.append("cli"))
+    monkeypatch.setattr(llm.shutil, "which", lambda command: "/usr/bin/claude")
     result = llm.generate_result("prompt")
     assert result.status == ("disabled" if disabled else "unavailable")
     assert calls == ([] if disabled else ["api", "cli"])
