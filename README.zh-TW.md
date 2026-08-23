@@ -54,6 +54,7 @@ analyst，Synthesis 以英文內部推理、輸出繁體中文報告（OpenCC s2
 | reflection | 已實現報酬反思（個股 vs 0050） | 只評估已有 20 個未來交易日的舊決策 |
 | synthesis | 方向／信心／理由＋強制反方論點 | LLM（role: synthesis），數字只能引用 `{{fact.id}}` |
 | evaluation_gate | 8 道 hard gates 評估 strategy artifact | 純規則 fail-closed；LLM 不可寫 gate boolean |
+| approval_gate | 平台 dispatch 前的人工批准 interrupt | 僅在接上 execution dispatcher 時接入圖；resume 必須是綁定此 run artifact＋evaluation id 的 paper-only `ApprovalDecision` |
 
 ## Quick start
 
@@ -208,14 +209,17 @@ trace URL，artifact 也會保留 `trace_id` 與 `trace_url`。
 
 ```text
 supervisor ─▶ planning ─┬─▶ technical ──▶ backtest ──▶ reflection ─┐
-                        ├─▶ sentiment ──────────────────┼─▶ synthesis ─▶ evaluation_gate ─▶ report + append-only runs/
-                        ├─▶ fundamental ────────────────┘ （含反方論點）   （8 hard gates，fail-closed）
-                        └─▶ documents（核准計畫才對外抓取）
-                        （analyst 平行 fan-out）
+                        ├─▶ sentiment ──────────────────┼─▶ synthesis ─▶ evaluation_gate ─┬─▶ report + append-only runs/
+                        ├─▶ chips ──────────────────────┤（含反方論點）  （8 hard gates，  │
+                        ├─▶ events ─────────────────────┘                 fail-closed）   │
+                        └─▶ documents（核准計畫才對外抓取）                                                ▼
+                        （analyst 平行 fan-out）              approval_gate——M7.2，僅在接上 execution
+                                                              dispatcher 時：人工 interrupt →
+                                                              ApprovalDecision → Gateway dispatch
 ```
 
-- **平行 fan-out**：三位 analyst 在同一 superstep 執行，延遲是 max() 不是 sum()——
-  對比 TradingAgents 的串行分析師鏈（其 `graph/setup.py` 可證）。
+- **平行 fan-out**：五位 analyst 加 documents 節點在同一 superstep 執行，延遲是 max()
+  不是 sum()——對比 TradingAgents 的串行分析師鏈（其 `graph/setup.py` 可證）。
 - **結構化輸出**：每個 analyst 回傳 Pydantic model；最終決策（方向/信心/理由/反方論點）
   以 timestamped JSON append-only 落盤 `runs/`，agent 的判斷紀錄可回頭檢驗。
 - **回測問責**：技術訊號在 synthesis 之前先被 point-in-time 重放，期望值為負時
@@ -321,16 +325,18 @@ reflection node 只評估已有 20 個未來交易日的舊決策：次日開盤
 ## 專案現況
 
 - 目前版本：`0.1.0`；M0–M4 完成，M5 Copilot 閉環與 M7 執行邊界進行中。
-- 已實現：平行三 analyst graph、回測問責節點、deterministic ATR 目標／止損 policy、
+- 已實現：平行五 analyst graph（＋documents）、回測問責節點、deterministic ATR 目標／止損 policy、
   golden eval、walk-forward/run card、報酬反思、雙模型 provider chain、
   Langfuse trace/成本、FastAPI、Cloudflare Containers 公開部署、
   hash-addressed evidence snapshot 與數字引用護欄（schema v3）、台指期資料源與
   成本模型、執行計畫契約與 approval gate、可驗證文件來源、append-only review loop、
   agent eval harness、M7.1 execution contracts＋evaluation gate、
+  M7.2 人工批准 interrupt 接上 graph（`approval_gate`：sanitize interrupt → hash 綁定
+  paper-only ApprovalDecision → 注入 seam 後的 Gateway dispatch）、
   QuantConnect compile/backtest adapter＋paper grant/monitor、
   Shioaji simulation adapter 第一版。
-- 下一步：plan/execute 兩階段 API 拆分、M7.2 人工批准 interrupt 接上 graph、
-  QuantConnect 平台流程手動走查（見 `docs/dispatch-platform-setup.md`）。
+- 下一步：plan/execute 兩階段 API 拆分、QuantConnect 平台流程手動走查
+  （見 `docs/dispatch-platform-setup.md`）。
 
 | 里程碑 | 狀態 | 內容 |
 |---|---|---|
@@ -339,8 +345,8 @@ reflection node 只評估已有 20 個未來交易日的舊決策：次日開盤
 | M2 回測問責 | ✅ | 回測節點、台股成本、PIT、決策落盤、deterministic ATR 目標／止損 policy |
 | M3 打磨 | ✅ | eval、walk-forward、反思、雙模型、Langfuse trace/成本、FastAPI、Cloudflare Containers 公開部署與 demo 均完成 |
 | M4 可信輸出＋台指期＋台股特化分析師 | ✅ | hash-addressed evidence snapshot、數字引用護欄（schema v3）；FinMind TaiwanFuturesDaily＋期貨成本模型；籌碼分析師（分類法人／融資融券／借券）與事件監控（處置／除權息／法說會）以平行 analyst 接入 graph；synthesis 英文內部推理、報告僅輸出繁中並經 OpenCC s2twp 後處理 |
-| M5 Copilot 閉環 | 🟨 | 執行計畫契約、可驗證文件來源、review loop、agent eval harness 第一版已落地；兩階段 API 與 demo scenario 進行中 |
-| M7 執行邊界 | 🟨 | M7.1 contracts＋evaluation gate 完成；QuantConnect 與 Shioaji simulation adapter 第一版完成 |
+| M5 Copilot 閉環 | ✅ | 執行計畫契約、可驗證文件來源、review loop、agent eval harness、離線 demo scenario（fixtures 凍結）全落地；剩 plan/execute 兩階段 API 端點收尾 |
+| M7 執行邊界 | 🟨 | M7.1 contracts＋evaluation gate 完成；M7.2 人工批准 interrupt 已接上圖；QuantConnect 與 Shioaji simulation adapter 第一版完成；剩 QC 手動走查 |
 
 詳細里程碑與規劃見 [PLAN.md](PLAN.md)。
 

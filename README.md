@@ -63,6 +63,7 @@ Agent never holds trading credentials.
 | reflection | Realized-return review (stock vs 0050) | Only evaluates past decisions that already have 20 future trading days |
 | synthesis | Direction / confidence / rationale + mandatory counter-arguments | LLM (role: synthesis); numbers may only be cited via `{{fact.id}}` |
 | evaluation_gate | Eight hard gates over the strategy artifact | Pure rules, fail-closed; no LLM may write a gate boolean |
+| approval_gate | Human approval interrupt before any platform dispatch | Only wired when an execution dispatcher is configured; resume must be a paper-only `ApprovalDecision` bound to this run's artifact + evaluation ids |
 
 ## Quick start
 
@@ -240,13 +241,16 @@ agent loop vs LangGraph" trade-offs, trust boundaries, and current limitations.
 
 ```text
 supervisor ─▶ planning ─┬─▶ technical ──▶ backtest ──▶ reflection ─┐
-                        ├─▶ sentiment ──────────────────┼─▶ synthesis ─▶ evaluation_gate ─▶ report + append-only runs/
-                        ├─▶ fundamental ────────────────┘ (counter-args)   (8 hard gates, fail-closed)
-                        └─▶ documents (external fetch only if the approved plan asks)
-                        (analysts fan out in parallel)
+                        ├─▶ sentiment ──────────────────┼─▶ synthesis ─▶ evaluation_gate ─┬─▶ report + append-only runs/
+                        ├─▶ chips ──────────────────────┤  (counter-args)   (8 hard gates, │
+                        ├─▶ events ─────────────────────┘                    fail-closed)  │
+                        └─▶ documents (external fetch only if the approved plan asks)        ▼
+                        (analysts fan out in parallel)          approval_gate — M7.2, only when an
+                                                                execution dispatcher is wired: human
+                                                                interrupt → ApprovalDecision → dispatch
 ```
 
-- **Parallel fan-out**: the three analysts execute in the same superstep, so
+- **Parallel fan-out**: the five analysts plus the documents node execute in the same superstep, so
   latency is max() not sum() — contrast with TradingAgents' serial analyst chain
   (verifiable in its `graph/setup.py`).
 - **Structured output**: every analyst returns a Pydantic model; the final
@@ -385,17 +389,19 @@ labeling) — while the equity backtest path remains byte-for-byte unchanged.
 
 - Current version: `0.1.0`; M0–M4 done, the M5 Copilot loop and M7 execution
   boundary are in progress.
-- Implemented: parallel three-analyst graph, backtest accountability node,
+- Implemented: parallel five-analyst graph (+ documents), backtest accountability node,
   deterministic ATR target/stop policy, golden eval, walk-forward/run cards,
   realized-return reflection, dual-model provider chain, Langfuse traces/cost,
   FastAPI, public Cloudflare Containers deployment, hash-addressed evidence
   snapshot, numeric citation guard (schema v3), Taiwan futures data source and
   cost model, execution-plan contract with approval gate, verifiable document
   sources, append-only review loop, agent eval harness, M7.1 execution
-  contracts + evaluation gate, QuantConnect compile/backtest adapter + paper
-  grant/monitor, and a first Shioaji simulation adapter.
-- Next: splitting the API into two-phase plan/execute endpoints, wiring the
-  human-approval interrupt into the graph (M7.2 wire-in step 3), and a manual
+  contracts + evaluation gate, the M7.2 human-approval interrupt wired into the
+  graph (`approval_gate`: sanitized interrupt → hash-bound paper-only
+  ApprovalDecision → Gateway dispatch behind an injected seam), QuantConnect
+  compile/backtest adapter + paper grant/monitor, and a first Shioaji simulation
+  adapter.
+- Next: splitting the API into two-phase plan/execute endpoints and a manual
   walkthrough of the QuantConnect platform flow (see
   `docs/dispatch-platform-setup.md`).
 

@@ -20,20 +20,27 @@ LLM 不能填寫這些價格。這些是可重播的研究水位，不是成交�
 CLI / FastAPI research(symbol, question, model config)
         │
         ▼
-    supervisor ─────┬──── technical ── backtest ── reflection ──┐
-                    ├──── sentiment ─────────────────────────────┤
-                    └──── fundamental ───────────────────────────┤
-                                                                 ▼
-                                                             synthesis
-                                                                 │
-                                ┌────────────────────────────────┼───────────────┐
-                                ▼                                ▼               ▼
-                         Markdown report                 Decision model     LLMCall trace
-                                └────────────────────────────────┼───────────────┘
-                                                                 ▼
-                                                  append-only `runs/*.json`
-                                                                 │
-                                           optional sanitized Langfuse export
+    supervisor ─▶ planning ─┬── technical ── backtest ── reflection ──┐
+                            ├── sentiment ────────────────────────────┤
+                            ├── fundamental ──────────────────────────┤
+                            ├── chips ────────────────────────────────┤
+                            ├── events ───────────────────────────────┤
+                            └── documents（核准計畫才對外抓取）─────┤
+                                （analyst 平行 fan-out）              ▼
+                                                                synthesis
+                                                                     │
+                                ┌────────────────────────────────────┼───────────────┐
+                                ▼                                    ▼               ▼
+                         Markdown report                    Decision model     LLMCall trace
+                                └────────────────────────────────────┼───────────────┘
+                                                                     ▼
+                                                      evaluation_gate（8 hard gates，fail-closed）
+                                                                     │（僅在接上 execution dispatcher 時）
+                                                      approval_gate：人工 interrupt → ApprovalDecision
+                                                                     ▼
+                                                      append-only `runs/*.json`
+                                                                     │
+                                                optional sanitized Langfuse export
 ```
 
 `stock-agent research` 解析 CLI flag 與環境變數後建立 `ModelConfig`，再以
@@ -54,9 +61,10 @@ FastAPI 已透過 Cloudflare Containers 公開部署；Worker 是認證邊界，
 
 ### Supervisor 與平行分支
 
-目前的 `supervisor` 是固定 dispatch，不是 LLM router：每次都回傳 `technical`、
-`sentiment`、`fundamental`、`chips`、`events` 五個 analyst。LangGraph conditional edge
-把五者放在同一個 superstep；因此彼此沒有資料依賴的 analyst 可平行執行。
+目前的 `supervisor` 是固定 dispatch，不是 LLM router；`planning` 節點（M5.1）先建構
+schema-valid 的 `ResearchPlan`，之後 supervisor 每次都回傳 `technical`、
+`sentiment`、`fundamental`、`chips`、`events` 五個 analyst，加上 documents 節點在同一
+superstep fan-out。
 
 - `technical`：從 yfinance 取得兩年日 OHLCV，計算多因子訊號及總分，並將 DataFrame 放入
   當次 `ResearchState`；同代號 concurrent run 不共用 mutable cache。
@@ -70,7 +78,7 @@ FastAPI 已透過 Cloudflare Containers 公開部署；Worker 是認證邊界，
   未來日期事件僅在公告日可驗證 ≤ as_of 時列入，否則降級為 notes。
 
 技術分支依序進入 `backtest` 和 `reflection`。fan-in edge 等待 `reflection`、`sentiment`、
-`fundamental`、`chips` 與 `events` 五個分支完成後才執行 `synthesis`。`ResearchState.llm_calls`
+`fundamental`、`chips`、`events` 與 `documents` 六個分支完成後才執行 `synthesis`。`ResearchState.llm_calls`
 和 `errors` 使用 reducer 合併平行節點的追加結果，其餘 analyst 輸出是各自獨立欄位。
 
 ### Backtest 與 reflection 為何在 synthesis 前
@@ -109,7 +117,20 @@ topology 也讓「回測必須發生在 synthesis 前」成為結構，而不是
 
 代價是框架本身不會自動保證研究品質：資料 PIT、成本模型、artifact schema、provider
 fallback 與錯誤降級仍由專案自行實作。若工作流只有一個 LLM 加幾個循序工具，自寫 loop
-會更簡單；目前的三分支 fan-out/fan-in 才是採用 LangGraph 的主要理由。
+會更簡單；目前的六分支 fan-out/fan-in 才是採用 LangGraph 的主要理由。
+
+### Evaluation gate 與 approval gate（M7.1／M7.2）
+
+synthesis 之後由 deterministic `evaluation_gate` 對 strategy artifact 判八道 hard gates
+（citation、PIT、OOS、成本、樣本數、drawdown、可重播性、code policy），fail-closed：
+證據不足一律 False，LLM 或 reviewer 不可把 fail 改成 pass，唯一路徑是 revision 後重評。
+
+預設（研究-only）部署到 evaluation_gate 即結束。只有 backend 在 `build_graph(...,
+approval_dispatcher=...)` 注入 dispatch seam 時，才接上 `approval_gate`：evaluation passed
+時以僅含 ids/metrics 的 sanitize payload interrupt；resume 值必須是綁定此 artifact_id＋
+evaluation_id 的 paper-only `ApprovalDecision`，否則 fail closed 不觸發 dispatch；通過後
+state 只記 `approval_decision_id`，憑證留在注入的 dispatcher（Gateway）後面，永不進
+graph context/prompt/trace。interrupt 需 checkpointer（如 `MemorySaver`）。
 
 ## LLM 分層與 fallback
 
