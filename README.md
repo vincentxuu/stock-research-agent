@@ -6,9 +6,9 @@
 
 [![CI](https://github.com/vincentxuu/stock-research-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/vincentxuu/stock-research-agent/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Status](https://img.shields.io/badge/status-M3_done_M4_in_progress-orange.svg)
+![Status](https://img.shields.io/badge/status-M4_done_M5%2FM7_in_progress-orange.svg)
 
-[Quick start](#quick-start) · [Deploy](#deploy-to-cloudflare) · [Capabilities](#capabilities-at-a-glance) · [Architecture](#how-it-works) · [Backtest discipline](#why-backtests-lie-and-how-this-project-guards-against-it) · [Docs](#documentation)
+[Quick start](#quick-start) · [Deploy](#deploy-to-cloudflare) · [Capabilities](#capabilities-at-a-glance) · [Architecture](#how-it-works) · [Backtest discipline](#why-backtests-lie-and-how-this-project-guards-against-it) · [Execution boundary](#research-to-paper-execution-boundary-m7) · [Docs](#documentation)
 
 [English](README.md) · [繁體中文](README.zh-TW.md)
 
@@ -20,11 +20,20 @@ aggregates their findings with mandatory counter-arguments — but every LLM
 conclusion must first survive a historical backtest of the same signal. A
 conclusion that history has not validated is an opinion, not research.
 
+On top of that, the project is evolving into a **Quant Research Copilot loop**:
+research request → plan approval → verifiable sources → backtest
+accountability → human review feedback — with immutable execution contracts
+binding every approval to a content-addressed strategy hash. The Research
+Agent never holds trading credentials.
+
 > [!IMPORTANT]
 > This project is for research and education only and is not investment advice.
 > Price data comes from Yahoo and is re-pulled after the fact — it is not a PIT
 > vintage snapshot. When a walk-forward fold has fewer than 10 trades, the run
-> card explicitly marks the statistics as not representative.
+> card explicitly marks the statistics as not representative. The execution
+> contract chain allows paper environments only — any live approval is rejected
+> at construction (`PromotionForbiddenError`); platform credentials live only in
+> the Execution Gateway and never enter the Research Agent's context.
 
 ## Measured baselines
 
@@ -45,12 +54,15 @@ conclusion that history has not validated is an opinion, not research.
 
 | Node | What it does | Current execution path |
 | --- | --- | --- |
+| planning | Research request → schema-valid execution plan | Deterministic routing; unapproved plans run no external search or high-cost models |
 | technical | Multi-factor technical scoring with ATR risk levels | Programmatic snapshot; no LLM call |
 | sentiment | Threads sentiment classification | Offline cache `data/sentiment/{symbol}.json`, never crawled live; LLM-backed lexicon classification |
 | fundamental | Institutional flows / monthly revenue | FinMind open data; failures degrade into report notes |
-| backtest | Point-in-time replay of the same signals | Causal factors, next-open entry, Taiwan cost model |
+| documents | External document evidence (earnings calls / news) | Fetched only when an approved plan asks; snippets are candidates, quote spans are verified before citation |
+| backtest | Point-in-time replay of the same signals | Causal factors, next-open entry, Taiwan cost model (equity and index futures) |
 | reflection | Realized-return review (stock vs 0050) | Only evaluates past decisions that already have 20 future trading days |
 | synthesis | Direction / confidence / rationale + mandatory counter-arguments | LLM (role: synthesis); numbers may only be cited via `{{fact.id}}` |
+| evaluation_gate | Eight hard gates over the strategy artifact | Pure rules, fail-closed; no LLM may write a gate boolean |
 
 ## Quick start
 
@@ -67,6 +79,24 @@ Run your first research report (offline rule-based path, no LLM spend):
 
 ```bash
 STOCK_AGENT_NO_LLM=1 uv run stock-agent research 2330
+```
+
+With a research objective and an execution plan (plans containing external
+search or high-cost models are refused at the boundary without
+`--approve-plan`):
+
+```bash
+STOCK_AGENT_NO_LLM=1 uv run stock-agent research 2330 \
+  --objective "assess swing risk over the next 20 sessions" \
+  --max-cost 0.5 --approve-plan
+```
+
+The Quant review loop — score a persisted run and list its review history:
+
+```bash
+uv run stock-agent review runs/2330-<timestamp>.json \
+  --reviewer quant --verdict accept --score citation_correctness=1.0
+uv run stock-agent reviews <run_id>
 ```
 
 When LLMs are enabled they are layered by role: LLM-backed analyst calls default
@@ -93,8 +123,9 @@ failure never pretends to be a successful call.
 uv run uvicorn stock_agent.api:app --reload
 ```
 
-Endpoints: `GET /health`, `POST /research`, interactive docs at `GET /docs`.
-Cloudflare Containers live health check:
+Endpoints: `GET /health`, `POST /research`, the review loop at
+`POST /research/{run_id}/reviews` and `GET /research/{run_id}/reviews`,
+interactive docs at `GET /docs`. Cloudflare Containers live health check:
 [`stock-research-agent.vincent-xu-work.workers.dev/health`](https://stock-research-agent.vincent-xu-work.workers.dev/health).
 `/research` requires a Bearer token; the public service currently runs with
 `STOCK_AGENT_NO_LLM=1` to avoid unexpected LLM spend. Docker and public
@@ -151,6 +182,8 @@ Optional data sources:
   `data/sentiment/{symbol}.json` (`[{"text": ...}, ...]`)
 - Flows/revenue: FinMind open data works without a token; set `FINMIND_TOKEN`
   for higher rate limits
+- Taiwan index futures: FinMind TaiwanFuturesDaily near-month contracts,
+  including open interest
 
 ## Why this project?
 
@@ -167,6 +200,10 @@ Optional data sources:
   forbidden from optimistic verdicts when expectancy is negative — this project
   is a systematic answer to the classic quant interview question "the backtest
   looks great but live trading loses money."
+- **Collaboration and execution need contracts, not prompts**: plans require
+  approval, sources must be verifiable, reviews leave an audit trail, and
+  trading capability plus credentials never reach the agent — all enforced by
+  structured contracts, not prompt suggestions.
 
 See `docs/similar-projects.md` for benchmarking against similar projects;
 `docs/architecture.md` records the design decisions including "hand-written
@@ -183,10 +220,11 @@ agent loop vs LangGraph" trade-offs, trust boundaries, and current limitations.
 ## How it works
 
 ```text
-supervisor ─┬─▶ technical ──▶ backtest ──▶ reflection ─┐
-            ├─▶ sentiment ──────────────┼─▶ synthesis ─▶ report + append-only runs/
-            └─▶ fundamental ────────────┘  (counter-args)  (structured decision on disk)
-            (three analysts fan out in parallel)
+supervisor ─▶ planning ─┬─▶ technical ──▶ backtest ──▶ reflection ─┐
+                        ├─▶ sentiment ──────────────────┼─▶ synthesis ─▶ evaluation_gate ─▶ report + append-only runs/
+                        ├─▶ fundamental ────────────────┘ (counter-args)   (8 hard gates, fail-closed)
+                        └─▶ documents (external fetch only if the approved plan asks)
+                        (analysts fan out in parallel)
 ```
 
 - **Parallel fan-out**: the three analysts execute in the same superstep, so
@@ -208,13 +246,83 @@ supervisor ─┬─▶ technical ──▶ backtest ──▶ reflection ─┐
   numbers, unknown citations, or Chinese quantifiers reject the entire LLM prose
   in favor of the rule-based report, with validation results returned through
   the artifact and API.
+- **Unapproved plans spend nothing**: the planning node builds the plan and
+  checks its budget before any analyst runs; plans containing external search or
+  high-cost models fail closed at the boundary without `--approve-plan`, with
+  the reason recorded through the error channel.
+
+## Research plans and the human review loop (M5)
+
+- **Execution-plan contract**: every run first produces a schema-valid
+  `ResearchPlan` — the tools it will run, why, the data period, the estimated
+  LLM budget, and degradation paths. Routing is deterministic: only questions
+  that need event/news evidence schedule document search; a technical question
+  never invokes sentiment or fundamentals tools for no reason. Unknown tools,
+  over-budget runs, and unapproved plans all fail closed at the boundary.
+- **Verifiable document sources**: search snippets are candidates only; a
+  source enters a report only after a full fetch recorded as a content-addressed
+  `ResearchDocument` (including failures — gaps stay visible, never filled in
+  by the model). Document text is always treated as untrusted: only verbatim
+  quote spans verified against the source may reach LLM-visible output, with
+  SSRF and prompt-injection boundaries enforced in the adapter layer.
+- **Append-only reviews**: a quant grades any run via `stock-agent review` or
+  the API with accept/revise/reject plus reason codes and scores; original
+  reports are never overwritten and revisions chain lineage through
+  `parent_run_id`/`review_id`. The next research run for the same symbol reads
+  only sanitized aggregates (verdict distribution, common reject reasons) —
+  free-text feedback is never promoted into system instructions.
+- **Agent eval harness**: golden cases expand from "direction hit" into five
+  categories — tool routing, citation validity, number groundedness, failure
+  recovery, usefulness. Citation/permission/negative-expectancy invariants must
+  pass 100%; regressions may not hide behind an average score.
+
+## Research-to-Paper execution boundary (M7)
+
+The goal is to demonstrate the full
+`Research Agent → deterministic validation → human review → paper execution →
+monitoring` chain while execution capability and credentials **never enter the
+Research Agent**:
+
+```text
+StrategyArtifact ──(artifact_id)──▶ ApprovalDecision ──(environment)──▶ ExecutionGateway
+       \                                /
+        \──── (EvaluationReport.evaluation_id) ────/
+```
+
+- **Content addressing**: any change to a `StrategyArtifact`'s code /
+  parameters / universe / data snapshot / dependencies produces a new SHA-256 —
+  approvals pointing at the old hash die immediately, and the Gateway re-verifies
+  both hashes before every dispatch.
+- **Hard gates, fail-closed**: eight gates (citation, PIT, OOS, cost realism,
+  sample size, drawdown, reproducibility, code policy) are judged by a
+  deterministic evaluator. Insufficient evidence equals fail; neither the LLM
+  nor a reviewer can flip a fail to pass — the only legal path is revision and
+  re-evaluation.
+- **Paper-only**: in M7.1, constructing any `live` approval raises
+  `PromotionForbiddenError` — paper→live promotion is structurally impossible
+  and requires a fresh dual-review flow. Paper grants are short-lived (≤24h),
+  strictly capability-scoped, and pinned to the evaluation/approval hashes.
+- **Capability boundary**: the Research Agent holds exactly
+  compile/backtest/read; deploy_paper / stop / cancel_orders / liquidate are
+  gateway-only. Platform credentials exist only in the Execution Gateway;
+  timeouts go to reconciliation, never blind retry.
+- **Platform adapters**: the first `QuantConnectAdapter` supports compile and
+  backtest only (backtest records land under `runs/qc/`, credential-free), plus
+  a PaperMonitor for paper-vs-backtest envelope comparison;
+  `ShioajiSimulationAdapter` uses an SDK seam (shioaji is not a dependency),
+  callback-only quotes/fills, independent ledger reconciliation, and
+  credential/error redaction. The limitations of QuantConnect paper (no
+  slippage by default, market orders fill instantly and completely) are spelled
+  out in [`docs/quantconnect-api-notes.md`](docs/quantconnect-api-notes.md).
+
+Contract details live in [`docs/m7.1-contracts.md`](docs/m7.1-contracts.md).
 
 ## Why backtests lie (and how this project guards against it)
 
 | Pitfall | Consequence | This project's handling |
 |---|---|---|
 | Look-ahead bias | Uses data impossible to know at signal time; inflated performance | All factors are causal series; close signals enter at the **next day's open** |
-| Ignoring transaction costs | High-frequency strategies profit on paper, lose live | Built-in Taiwan cost model: fee 1.425‰ × 2 + securities transaction tax 3‰ on sells |
+| Ignoring transaction costs | High-frequency strategies profit on paper, lose live | Built-in Taiwan cost model: fee 1.425‰ × 2 + securities transaction tax 3‰ on sells; futures use a both-sides tax of 0.002% |
 | Overlapping positions | The same price move counted repeatedly; inflated trade count and win rate | Positions never overlap; new signals during a holding period are ignored |
 | Small-sample overconfidence | An "80% win rate" over 5 trades means nothing | Fewer than 10 trades raises an explicit warning and caps decision confidence |
 
@@ -247,22 +355,29 @@ but must never treat them as current-period future data.
 
 ## Market scope
 
-Focusing on Taiwan cash equities is a deliberate positioning choice, not a
-technical limitation. The graph and backtest layers are market-agnostic; the
-Taiwan futures extension (FinMind TaiwanFutures + futures cost model: futures
-transaction tax 0.002%, no securities tax, margin leverage) is on the roadmap —
-what is missing is a data source and cost model, not architectural change.
+Focusing on Taiwan is a deliberate positioning choice, not a technical
+limitation. The graph and backtest layers are market-agnostic: the Taiwan
+futures extension is complete — a FinMind TaiwanFuturesDaily near-month data
+source plus a futures cost model (both-sides transaction tax of 0.002%, no
+securities tax, TXF=200/MXF=50 contract multipliers, margin-leveraged return
+labeling) — while the equity backtest path remains byte-for-byte unchanged.
 
 ## Project status
 
-- Current version: `0.1.0`; M0–M3 done, M4 in progress.
+- Current version: `0.1.0`; M0–M4 done, the M5 Copilot loop and M7 execution
+  boundary are in progress.
 - Implemented: parallel three-analyst graph, backtest accountability node,
   deterministic ATR target/stop policy, golden eval, walk-forward/run cards,
   realized-return reflection, dual-model provider chain, Langfuse traces/cost,
   FastAPI, public Cloudflare Containers deployment, hash-addressed evidence
-  snapshot, and numeric citation guard (artifact schema v3).
-- Next: beyond the job-hunt mainline, the M4 backlog covers a Taiwan-specialized
-  analyst, Taiwan futures extension, and a small LoRA project.
+  snapshot, numeric citation guard (schema v3), Taiwan futures data source and
+  cost model, execution-plan contract with approval gate, verifiable document
+  sources, append-only review loop, agent eval harness, M7.1 execution
+  contracts + evaluation gate, QuantConnect compile/backtest adapter + paper
+  grant/monitor, and a first Shioaji simulation adapter.
+- Next: splitting the API into two-phase plan/execute endpoints, the M5.5
+  interview demo scenario, and a manual walkthrough of the QuantConnect platform
+  flow.
 
 | Milestone | Status | Contents |
 |---|---|---|
@@ -270,13 +385,17 @@ what is missing is a data source and cost model, not architectural change.
 | M1 three analysts in parallel | ✅ | technical / sentiment / fundamental fan out in one superstep, join edge fan-in |
 | M2 backtest accountability | ✅ | Backtest node, Taiwan costs, PIT, decision persistence, deterministic ATR target/stop policy |
 | M3 polish | ✅ | Eval, walk-forward, reflection, dual models, Langfuse traces/cost, FastAPI, public Cloudflare Containers deployment, and demo all complete |
-| M4 trustworthy output | 🟨 | Hash-addressed evidence snapshot and numeric citation guard done; Taiwan events/flows deepening and Taiwan futures remain optional |
+| M4 trustworthy output + futures | ✅ | Hash-addressed evidence snapshot, numeric citation guard (schema v3); FinMind TaiwanFuturesDaily + futures cost model complete |
+| M5 Copilot loop | 🟨 | Execution-plan contract, verifiable document sources, review loop, and agent eval harness landed; two-phase API and demo scenario in progress |
+| M7 execution boundary | 🟨 | M7.1 contracts + evaluation gate done; QuantConnect and Shioaji simulation adapters at first version |
 
 Detailed milestones and planning live in [PLAN.md](PLAN.md).
 
 ## Documentation
 
 - [Architecture (design decisions and trust boundaries)](docs/architecture.md)
+- [M7.1 Execution contracts (contract details)](docs/m7.1-contracts.md)
+- [QuantConnect API notes (paper limitations and semantics)](docs/quantconnect-api-notes.md)
 - [Deployment (Docker and Cloudflare boundaries)](docs/deployment.md)
 - [Similar projects (benchmarking)](docs/similar-projects.md)
 - [PLAN.md (milestones and backlog)](PLAN.md)
@@ -284,7 +403,7 @@ Detailed milestones and planning live in [PLAN.md](PLAN.md).
 ## Development
 
 ```bash
-uv run pytest        # indicators, backtest/PIT eval, graph/API, risk policy, LLM trace/cost, prices, sentiment, flows
+uv run pytest        # indicators, backtest/PIT eval, graph/API, risk policy, LLM trace/cost, prices, sentiment, flows, futures, planning/reviews/execution contracts
 uv run ruff check .
 STOCK_AGENT_NO_LLM=1 uv run python evals/run_eval.py
 ```
