@@ -5,12 +5,14 @@ M5.3: revision auto-creates a new run with lineage.
 """
 
 import asyncio
+import hashlib
 import json
 
 import httpx
 import pytest
 
 from stock_agent import api
+from stock_agent.execution.contracts import EvaluationReport, StrategyArtifact
 from stock_agent.graph.state import LLMCall, ResearchState
 from stock_agent.planning import PlanStore, build_plan
 from stock_agent.reviews import ResearchReview, ReviewStore, create_revision_run
@@ -48,6 +50,13 @@ class FakeGraph:
             "errors": [],
             # Real graph: the planning node echoes the (injected) plan back.
             "research_plan": state.research_plan,
+            # M4 analysts + M5.2 bundle + M7.1 contract chain round-trip
+            # through the response models.
+            "chips": None,
+            "events": None,
+            "document_bundle": None,
+            "artifact": _artifact(),
+            "evaluation": _evaluation(_artifact(), passed=True),
             "llm_calls": [
                 LLMCall(
                     role="synthesis",
@@ -57,6 +66,39 @@ class FakeGraph:
                 )
             ],
         }
+
+
+def _artifact() -> StrategyArtifact:
+    return StrategyArtifact.create(
+        code='PARAMETERS = {"entry_rule": "score>=25", "hold_days": 20}\n',
+        parameters={"hold_days": 20},
+        universe=("2330",),
+        data_snapshot_id=hashlib.sha256(b"closeout-snapshot").hexdigest(),
+        metadata={"point_in_time": True, "oos_n_trades": 12},
+    )
+
+
+def _evaluation(artifact: StrategyArtifact, *, passed: bool) -> EvaluationReport:
+    gates = {
+        "citation_valid": "citation_reason",
+        "point_in_time": "pit_reason",
+        "out_of_sample": "oos_reason",
+        "cost_realistic": "cost_reason",
+        "sample_size_adequate": "sample_reason",
+        "drawdown_within_limits": "drawdown_reason",
+        "reproducible": "repro_reason",
+        "code_policy_ok": "code_policy_reason",
+    }
+    kwargs: dict[str, object] = {}
+    for gate, reason_field in gates.items():
+        kwargs[gate] = passed
+        kwargs[reason_field] = "ok" if passed else "insufficient evidence"
+    return EvaluationReport.create(
+        artifact_id=artifact.artifact_id,
+        metrics={"n_trades": 12.0},
+        warnings=(),
+        **kwargs,
+    )
 
 
 @pytest.fixture
@@ -150,6 +192,14 @@ def test_execute_injects_stored_plan_approved(stores, monkeypatch):
     assert body["plan_id"] == drafted["plan_id"]
     assert body["over_budget"] is False
     assert body["plan"]["approved"] is True
+    # M4 analysts + M5.2 bundle + M7.1 contract chain round-trip through the
+    # response: the quant needs the 8-gate verdict to decide on dispatch.
+    artifact = _artifact()
+    assert body["artifact"]["artifact_id"] == artifact.artifact_id
+    assert body["evaluation"]["passed"] is True
+    assert body["evaluation"]["artifact_id"] == artifact.artifact_id
+    assert body["chips"] is None and body["events"] is None
+    assert body["document_bundle"] is None
     assert body["plan"]["plan_id"] == drafted["plan_id"]
     # The exact stored plan was injected, pre-approved, into the graph state.
     state = fake_graph.state

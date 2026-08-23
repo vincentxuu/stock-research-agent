@@ -335,8 +335,7 @@ reflection node 只評估已有 20 個未來交易日的舊決策：次日開盤
   paper-only ApprovalDecision → 注入 seam 後的 Gateway dispatch）、
   QuantConnect compile/backtest adapter＋paper grant/monitor、
   Shioaji simulation adapter 第一版。
-- 下一步：plan/execute 兩階段 API 拆分、QuantConnect 平台流程手動走查
-  （見 `docs/dispatch-platform-setup.md`）。
+- 下一步：QuantConnect 平台流程手動走查（見 `docs/dispatch-platform-setup.md`）。
 
 | 里程碑 | 狀態 | 內容 |
 |---|---|---|
@@ -345,7 +344,7 @@ reflection node 只評估已有 20 個未來交易日的舊決策：次日開盤
 | M2 回測問責 | ✅ | 回測節點、台股成本、PIT、決策落盤、deterministic ATR 目標／止損 policy |
 | M3 打磨 | ✅ | eval、walk-forward、反思、雙模型、Langfuse trace/成本、FastAPI、Cloudflare Containers 公開部署與 demo 均完成 |
 | M4 可信輸出＋台指期＋台股特化分析師 | ✅ | hash-addressed evidence snapshot、數字引用護欄（schema v3）；FinMind TaiwanFuturesDaily＋期貨成本模型；籌碼分析師（分類法人／融資融券／借券）與事件監控（處置／除權息／法說會）以平行 analyst 接入 graph；synthesis 英文內部推理、報告僅輸出繁中並經 OpenCC s2twp 後處理 |
-| M5 Copilot 閉環 | ✅ | 執行計畫契約、可驗證文件來源、review loop、agent eval harness、離線 demo scenario（fixtures 凍結）全落地；剩 plan/execute 兩階段 API 端點收尾 |
+| M5 Copilot 閉環 | ✅ | 執行計畫契約、可驗證文件來源、review loop、agent eval harness、離線 demo scenario、plan/execute 兩階段 API 全落地——回應現也帶 chips/events 分析師、document bundle 與 artifact＋8 道 gate 評估結果 |
 | M7 執行邊界 | 🟨 | M7.1 contracts＋evaluation gate 完成；M7.2 人工批准 interrupt 已接上圖；QuantConnect 與 Shioaji simulation adapter 第一版完成；剩 QC 手動走查 |
 
 詳細里程碑與規劃見 [PLAN.md](PLAN.md)。

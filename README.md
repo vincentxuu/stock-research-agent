@@ -401,8 +401,7 @@ labeling) — while the equity backtest path remains byte-for-byte unchanged.
   ApprovalDecision → Gateway dispatch behind an injected seam), QuantConnect
   compile/backtest adapter + paper grant/monitor, and a first Shioaji simulation
   adapter.
-- Next: splitting the API into two-phase plan/execute endpoints and a manual
-  walkthrough of the QuantConnect platform flow (see
+- Next: a manual walkthrough of the QuantConnect platform flow (see
   `docs/dispatch-platform-setup.md`).
 
 | Milestone | Status | Contents |
@@ -412,7 +411,7 @@ labeling) — while the equity backtest path remains byte-for-byte unchanged.
 | M2 backtest accountability | ✅ | Backtest node, Taiwan costs, PIT, decision persistence, deterministic ATR target/stop policy |
 | M3 polish | ✅ | Eval, walk-forward, reflection, dual models, Langfuse traces/cost, FastAPI, public Cloudflare Containers deployment, and demo all complete |
 | M4 trustworthy output + futures + TW-native analysts | ✅ | Hash-addressed evidence snapshot, numeric citation guard (schema v3); FinMind TaiwanFuturesDaily + futures cost model; chips analyst (institutional flows / margin / borrow) + event monitor (disposition / dividend / conference) wired as parallel analysts; synthesis reasons in English and emits Traditional-Chinese-only reports with an OpenCC s2twp post-pass |
-| M5 Copilot loop | 🟨 | Execution-plan contract, verifiable document sources, review loop, and agent eval harness landed; two-phase API and demo scenario in progress |
+| M5 Copilot loop | ✅ | Execution-plan contract, verifiable document sources, review loop, agent eval harness, offline demo scenario, and the two-phase plan/execute API — responses now also carry the chips/events analysts, document bundle, and the artifact + 8-gate evaluation verdict |
 | M7 execution boundary | 🟨 | M7.1 contracts + evaluation gate done; QuantConnect and Shioaji simulation adapters at first version |
 
 Detailed milestones and planning live in [PLAN.md](PLAN.md).

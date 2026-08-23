@@ -12,10 +12,14 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from stock_agent import __version__, llm
 from stock_agent.config import load_project_env
+from stock_agent.documents import DocumentBundle
+from stock_agent.execution.contracts import EvaluationReport, StrategyArtifact
 from stock_agent.graph.build import build_graph
 from stock_agent.graph.state import (
     BacktestReport,
+    ChipsReport,
     Decision,
+    EventReport,
     FundamentalReport,
     LLMCall,
     MarketDataSnapshot,
@@ -110,10 +114,15 @@ class ResearchResponse(BaseModel):
     technical: TechnicalReport | None = None
     sentiment: SentimentReport | None = None
     fundamental: FundamentalReport | None = None
+    chips: ChipsReport | None = None
+    events: EventReport | None = None
+    document_bundle: DocumentBundle | None = None
     backtest: BacktestReport | None = None
     reflection: ReflectionReport | None = None
     snapshot: MarketDataSnapshot | None = None
     report_validation: ReportValidation | None = None
+    artifact: StrategyArtifact | None = None
+    evaluation: EvaluationReport | None = None
     errors: list[str] = Field(default_factory=list)
     llm_config: ModelSelection
     llm_calls: list[LLMCall]
@@ -248,10 +257,15 @@ def research(request: ResearchRequest) -> ResearchResponse:
         technical=result.get("technical"),
         sentiment=result.get("sentiment"),
         fundamental=result.get("fundamental"),
+        chips=result.get("chips"),
+        events=result.get("events"),
+        document_bundle=result.get("document_bundle"),
         backtest=result.get("backtest"),
         reflection=result.get("reflection"),
         snapshot=result.get("snapshot"),
         report_validation=result.get("report_validation"),
+        artifact=result.get("artifact"),
+        evaluation=result.get("evaluation"),
         errors=result.get("errors", []),
         llm_config=ModelSelection(
             analyst_model=model_config.analyst_model,
@@ -363,10 +377,15 @@ def execute_plan(plan_id: str, request: ExecutePlanRequest) -> ExecutePlanRespon
         technical=result.get("technical"),
         sentiment=result.get("sentiment"),
         fundamental=result.get("fundamental"),
+        chips=result.get("chips"),
+        events=result.get("events"),
+        document_bundle=result.get("document_bundle"),
         backtest=result.get("backtest"),
         reflection=result.get("reflection"),
         snapshot=result.get("snapshot"),
         report_validation=result.get("report_validation"),
+        artifact=result.get("artifact"),
+        evaluation=result.get("evaluation"),
         errors=result.get("errors", []),
         llm_config=ModelSelection(
             analyst_model=model_config.analyst_model,
