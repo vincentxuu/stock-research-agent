@@ -243,6 +243,8 @@ stock-research-agent/
 
 #### M7.2 QuantConnect learning／paper adapter（第一個平台）
 
+- [x] 人工批准 interrupt 接上 graph（wire-in step 3）。2026-08-23 完成：`graph/nodes/approval_gate.py`——evaluation passed 時以 sanitize 後的 ids/metrics payload interrupt；resume 值必須是綁定此 artifact_id＋evaluation_id 的 paper-only ApprovalDecision，否則 fail closed不通過 dispatch；通過後記錄 `approval_decision_id` 並呼叫注入的 dispatcher seam（憑證永不進 graph/context/trace）；無 dispatcher 時研究-only 圖維持 evaluation_gate→END。7 個新測試（interrupt payload 白名單、hash 綁定拒絕、非 decision resume 拒絕、failed evaluation 不 interrupt、接線斷言），全套 429 green
+
 - [ ] 先人工走一次 QuantConnect Idea → Research → Backtest → Paper → Stop／Liquidate，理解平台狀態與操作語意。
 - [x] `QuantConnectAdapter` 第一版只支援 compile、submit/read backtest；保存 project/backtest ID、code hash、parameters、engine version、metrics、orders 與 logs。2026-08-23 完成：adapter 僅 compile/backtest、QCBacktestRecord 落盤 runs/qc/（project/backtest ID、code hash、parameters、engine version、metrics、orders、logs，無憑證）、transport 注入可離線測試；19 tests，全套 191 green。
 - [x] 通過 evaluator 且 Quant 對 exact artifact hash 核准後，backend 才發短效 paper-only grant 並呼叫 QuantConnect Paper Trading。2026-08-23 完成：PaperGrant 短效 ≤24h（預設 1h、不比 approval 長命）、capabilities 嚴格 = {deploy_paper,status,events,read}、fail-closed 綁 evaluation/approval hash、/live/create 版本 "-1"+QuantConnectBrokerage。

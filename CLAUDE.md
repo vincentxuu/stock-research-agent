@@ -20,10 +20,12 @@
   M5.5 離線 demo（`stock-agent demo`，fixtures 在 `evals/demo_fixtures/`）
 - M7 執行邊界：M7.1 契約鏈（`execution/contracts.py`＋gateway＋`evaluation_gate` node）完成；
   QuantConnect adapter（compile/backtest＋PaperGrant/Monitor）與 Shioaji simulation adapter 第一版完成；
-  人工批准 interrupt 尚未接上 graph（M7.2 wire-in step 3）
+  人工批准 interrupt 已接上 graph（2026-08-23：`graph/nodes/approval_gate.py`，
+  evaluation passed → interrupt → ApprovalDecision 綁定驗證 → dispatcher seam；
+  憑證留在注入的 dispatcher 後面，state 只記 `approval_decision_id`）
 - demo GIF/MP4：已產生於 `docs/`，涵蓋公開 health、API auth、研究結果與 Langfuse evidence
 - public repo：`https://github.com/vincentxuu/stock-research-agent`（`main`）；
-  大量 M4/M5/M7 實作尚未 commit（工作區 50+ 檔案）
+  M4/M5/M7 實作已整批 commit（b9c821e，2026-08-23）並推上 origin
 - 求職主線的其他待辦（履歷、LinkedIn 重寫、pca 公開與否）不在本 repo，見下方記憶。
 
 ## 驗證方式（改完必跑）
@@ -91,5 +93,6 @@ uv run stock-agent review runs/<run>.json --reviewer quant --verdict accept  # �
    `graph/build.py` 重建 planning／chips/events／documents_node／artifact+evaluation gate
    接線，全套驗證回綠（pytest 422、ruff、golden eval 5/10、deterministic eval 19/19、
    demo、walk-forward）
-3. M7.2 wire-in step 3：人工批准 interrupt 接上 graph（evaluation passed → interrupt →
-   ApprovalDecision → Gateway dispatch）；QC 手動走查（見 `docs/dispatch-platform-setup.md` §1.3）
+3. QC 手動走查（需 QuantConnect 帳號，見 `docs/dispatch-platform-setup.md` §1.3），
+   走查筆記補進 `docs/quantconnect-api-notes.md`；interrupt 迴路本身已完成，
+   剩實際平台端到端驗證

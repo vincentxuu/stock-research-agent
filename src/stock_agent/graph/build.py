@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -24,6 +25,7 @@ from langgraph.graph import END, StateGraph
 
 from stock_agent import llm
 from stock_agent.execution.contracts import StrategyArtifact
+from stock_agent.graph.nodes.approval_gate import ApprovalDispatcher, approval_gate
 from stock_agent.graph.nodes.execution_gate import evaluate_artifact
 from stock_agent.graph.state import (
     Decision,
@@ -476,6 +478,8 @@ def build_graph(
     model_config: llm.ModelConfig | None = None,
     document_search_adapter: SearchAdapter | None = None,
     document_fetch_adapter: FetchAdapter | None = None,
+    checkpointer: Any | None = None,
+    approval_dispatcher: ApprovalDispatcher | None = None,
 ):
     g = StateGraph(ResearchState)
     g.add_node("supervisor", supervisor)
@@ -514,5 +518,16 @@ def build_graph(
         "synthesis",
     )
     g.add_edge("synthesis", "evaluation_gate")
-    g.add_edge("evaluation_gate", END)
-    return g.compile()
+    if approval_dispatcher is not None:
+        # M7.2 wire-in: evaluation passed → interrupt → ApprovalDecision →
+        # Gateway dispatch. Requires a checkpointer (interrupts are
+        # checkpoint-based); without one LangGraph raises at runtime.
+        g.add_node(
+            "approval_gate",
+            lambda state: approval_gate(state, dispatcher=approval_dispatcher),
+        )
+        g.add_edge("evaluation_gate", "approval_gate")
+        g.add_edge("approval_gate", END)
+    else:
+        g.add_edge("evaluation_gate", END)
+    return g.compile(checkpointer=checkpointer)
