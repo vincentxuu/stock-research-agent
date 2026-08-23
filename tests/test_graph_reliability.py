@@ -266,9 +266,7 @@ def test_concurrent_same_symbol_runs_keep_their_own_market_snapshot(monkeypatch,
     assert observed == [(100.0, 100.0), (200.0, 200.0)]
 
 
-def test_invalid_symbol_market_data_failure_still_returns_structured_result(
-    monkeypatch, tmp_path
-):
+def test_invalid_symbol_market_data_failure_still_returns_structured_result(monkeypatch, tmp_path):
     def no_market_data(*args, **kwargs):
         raise MarketDataError("No OHLCV data for BAD")
 

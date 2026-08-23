@@ -42,9 +42,7 @@ def _prices(last_close: float, n: int = 20) -> pd.DataFrame:
 def test_mature_decision_uses_next_open_and_twentieth_future_close():
     asset = _prices(110.0)
     benchmark = _prices(105.0)
-    report = build_reflection_report(
-        "2330", [_decision("2024-08-24")], asset, benchmark
-    )
+    report = build_reflection_report("2330", [_decision("2024-08-24")], asset, benchmark)
     item = report.reflections[0]
     costs = CostModel()
     expected_stock = net_return(100, 110, costs)
@@ -87,9 +85,7 @@ def test_alpha_direction_correctness(direction, asset_close, benchmark_close, co
 
 def test_benchmark_must_have_same_boundary_dates():
     benchmark = _prices(105).drop(pd.Timestamp("2024-08-26"))
-    report = build_reflection_report(
-        "2330", [_decision("2024-08-24")], _prices(110), benchmark
-    )
+    report = build_reflection_report("2330", [_decision("2024-08-24")], _prices(110), benchmark)
     assert report.matured_decisions == 0
 
 
@@ -99,9 +95,7 @@ def test_corrupt_logs_are_skipped_and_same_day_uses_latest(tmp_path):
     old = log_dir / "2330-old.json"
     new = log_dir / "2330-new.json"
     old.write_text(json.dumps({"decision": _decision("2024-01-02", "avoid").model_dump()}))
-    new.write_text(
-        json.dumps({"decision": _decision("2024-01-02", "buy_candidate").model_dump()})
-    )
+    new.write_text(json.dumps({"decision": _decision("2024-01-02", "buy_candidate").model_dump()}))
     os.utime(old, ns=(1, 1))
     os.utime(new, ns=(2, 2))
     decisions, notes = load_decision_log("2330", log_dir)

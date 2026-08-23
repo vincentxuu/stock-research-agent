@@ -65,9 +65,7 @@ def test_api_error_falls_back_to_cli_with_same_role_model(monkeypatch):
 
     monkeypatch.setattr(llm, "_api", fail_api)
     monkeypatch.setattr(llm, "_cli", cli)
-    result = llm.generate_result(
-        "prompt", role="synthesis", timeout=12, explicit_model="deep"
-    )
+    result = llm.generate_result("prompt", role="synthesis", timeout=12, explicit_model="deep")
     assert observed == [(12, "deep")]
     assert result.content == "cli result"
     assert (result.provider, result.model, result.role) == ("claude_cli", "deep", "synthesis")
@@ -109,9 +107,7 @@ def test_sentiment_records_successful_analyst_model(monkeypatch):
     monkeypatch.setattr(
         llm,
         "generate_result",
-        lambda *args, **kwargs: llm.GenerationResult(
-            "[1]", "anthropic_api", "cheap", "analyst"
-        ),
+        lambda *args, **kwargs: llm.GenerationResult("[1]", "anthropic_api", "cheap", "analyst"),
     )
     report = analyze_sentiment("2330", [{"text": "text"}])
     assert report.method == "llm"

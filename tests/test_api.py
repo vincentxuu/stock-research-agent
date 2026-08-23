@@ -121,6 +121,7 @@ def test_post_research_runs_graph_with_request_model_overrides(monkeypatch):
     assert body["report_validation"] == {
         "status": "verified",
         "cited_fact_ids": ["decision.confidence"],
+        "cited_document_ids": [],
         "violations": [],
     }
     assert body["errors"] == ["資料源降級"]

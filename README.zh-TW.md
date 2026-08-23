@@ -14,9 +14,10 @@
 
 </div>
 
-LangGraph multi-agent 台股研究系統：Supervisor **平行**派遣技術面 / 輿情 / 籌碼營收三位
-analyst，Synthesis 彙整並強制產生反方論點——而每個 LLM 結論都要先過「同款訊號的歷史
-回測」這一關。沒被歷史驗證過的結論只是意見，不是研究。
+LangGraph multi-agent 台股研究系統：Supervisor **平行**派遣技術面 / 輿情 / 基本面 / 籌碼 / 事件五位
+analyst，Synthesis 以英文內部推理、輸出繁體中文報告（OpenCC s2twp 後處理）並強制產生
+反方論點——而每個 LLM 結論都要先過「同款訊號的歷史回測」這一關。沒被歷史驗證
+過的結論只是意見，不是研究。
 
 在此之上，本專案正朝 **Quant Research Copilot 閉環**演進：研究需求 → 執行計畫人工
 批准 → 可驗證來源 → 回測問責 → 人工審查回饋；並以不可變的執行契約把「批准」綁到
@@ -114,6 +115,24 @@ uv run uvicorn stock_agent.api:app --reload
 `/research` 需要 Bearer token；公開服務目前以 `STOCK_AGENT_NO_LLM=1`
 避免未預期的 LLM 費用。Docker 與公開部署邊界見
 [`docs/deployment.md`](docs/deployment.md)。
+
+## Demo：三種運行模式（M5.5）
+
+| 模式 | 跑什麼 | 適用場景 |
+| --- | --- | --- |
+| Live data demo | 真 LLM＋即時 yfinance / FinMind / web search（`stock-agent research`） | 日常研究；需網路、憑證與上游 API 穩定 |
+| **固定 replay demo** | 離線跑完整循環：凍結的 `2026-08-21` 資料快照、deterministic 模板 synthesis、零 LLM 費用 | 面試／現場演示——上游不穩也不會開天窗 |
+| 公開 no-LLM 部署 | Cloudflare Containers＋`STOCK_AGENT_NO_LLM=1` | 公開 API 訪客只拿到規則式報告 |
+
+固定 replay demo 在數秒內離線走完 需求 → plan → 人工批准 → tools／來源 → PIT 回測 →
+citation 報告 → Quant reject → 補證據 revision → sanitized review summary，完全 deterministic：
+
+```bash
+uv run stock-agent demo --store-dir /tmp/demo-smoke
+```
+
+每一步都會印出區塊標頭；fixtures 在 `evals/demo_fixtures/`，
+review 自由評論只進 append-only 儲存——永不進 prompt。
 
 ## 部署到 Cloudflare
 
@@ -310,8 +329,8 @@ reflection node 只評估已有 20 個未來交易日的舊決策：次日開盤
   agent eval harness、M7.1 execution contracts＋evaluation gate、
   QuantConnect compile/backtest adapter＋paper grant/monitor、
   Shioaji simulation adapter 第一版。
-- 下一步：plan/execute 兩階段 API 拆分、M5.5 面試 demo scenario、
-  QuantConnect 平台流程手動走查。
+- 下一步：plan/execute 兩階段 API 拆分、M7.2 人工批准 interrupt 接上 graph、
+  QuantConnect 平台流程手動走查（見 `docs/dispatch-platform-setup.md`）。
 
 | 里程碑 | 狀態 | 內容 |
 |---|---|---|
@@ -319,7 +338,7 @@ reflection node 只評估已有 20 個未來交易日的舊決策：次日開盤
 | M1 三 analyst 平行 | ✅ | technical / sentiment / fundamental 同一 superstep 平行 fan-out，join edge fan-in |
 | M2 回測問責 | ✅ | 回測節點、台股成本、PIT、決策落盤、deterministic ATR 目標／止損 policy |
 | M3 打磨 | ✅ | eval、walk-forward、反思、雙模型、Langfuse trace/成本、FastAPI、Cloudflare Containers 公開部署與 demo 均完成 |
-| M4 可信輸出＋台指期 | ✅ | hash-addressed evidence snapshot、數字引用護欄（schema v3）；FinMind TaiwanFuturesDaily＋期貨成本模型完成 |
+| M4 可信輸出＋台指期＋台股特化分析師 | ✅ | hash-addressed evidence snapshot、數字引用護欄（schema v3）；FinMind TaiwanFuturesDaily＋期貨成本模型；籌碼分析師（分類法人／融資融券／借券）與事件監控（處置／除權息／法說會）以平行 analyst 接入 graph；synthesis 英文內部推理、報告僅輸出繁中並經 OpenCC s2twp 後處理 |
 | M5 Copilot 閉環 | 🟨 | 執行計畫契約、可驗證文件來源、review loop、agent eval harness 第一版已落地；兩階段 API 與 demo scenario 進行中 |
 | M7 執行邊界 | 🟨 | M7.1 contracts＋evaluation gate 完成；QuantConnect 與 Shioaji simulation adapter 第一版完成 |
 
@@ -330,6 +349,7 @@ reflection node 只評估已有 20 個未來交易日的舊決策：次日開盤
 - [Architecture（設計決策與 trust boundaries）](docs/architecture.md)
 - [M7.1 Execution contracts（契約細節）](docs/m7.1-contracts.md)
 - [QuantConnect API notes（paper 限制與語意）](docs/quantconnect-api-notes.md)
+- [Dispatch platform setup（QC／Shioaji 申請與憑證設定）](docs/dispatch-platform-setup.md)
 - [Deployment（Docker 與 Cloudflare 邊界）](docs/deployment.md)
 - [Similar projects（對標分析）](docs/similar-projects.md)
 - [PLAN.md（里程碑與 backlog）](PLAN.md)

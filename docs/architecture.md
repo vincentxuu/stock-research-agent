@@ -55,8 +55,8 @@ FastAPI 已透過 Cloudflare Containers 公開部署；Worker 是認證邊界，
 ### Supervisor 與平行分支
 
 目前的 `supervisor` 是固定 dispatch，不是 LLM router：每次都回傳 `technical`、
-`sentiment`、`fundamental` 三個 analyst。LangGraph conditional edge 把三者放在同一個
-superstep；因此彼此沒有資料依賴的 analyst 可平行執行。
+`sentiment`、`fundamental`、`chips`、`events` 五個 analyst。LangGraph conditional edge
+把五者放在同一個 superstep；因此彼此沒有資料依賴的 analyst 可平行執行。
 
 - `technical`：從 yfinance 取得兩年日 OHLCV，計算多因子訊號及總分，並將 DataFrame 放入
   當次 `ResearchState`；同代號 concurrent run 不共用 mutable cache。
@@ -64,10 +64,14 @@ superstep；因此彼此沒有資料依賴的 analyst 可平行執行。
   LLM 分類；沒有貼文則回傳 `method=none`，LLM 失敗或輸出格式不合法則改用詞典分類。
 - `fundamental`：向 FinMind 讀取月營收與三大法人買賣超；各資料集可獨立失敗，錯誤會成為
   report notes。
+- `chips`（M4 籌碼分析師）：FinMind 分類法人買賣超（外資及陸資／投信／自營商，20 日淨額）、
+  融資融券餘額變化與借券賣出；失敗降級為 notes。
+- `events`（M4 事件監控）：處置股、除權息（含 AnnouncementDate 的 PIT guard）、法說會；
+  未來日期事件僅在公告日可驗證 ≤ as_of 時列入，否則降級為 notes。
 
-技術分支依序進入 `backtest` 和 `reflection`。fan-in edge 等待 `reflection`、`sentiment`
-與 `fundamental` 三個分支完成後才執行 `synthesis`。`ResearchState.llm_calls` 和 `errors`
-使用 reducer 合併平行節點的追加結果，其餘 analyst 輸出是各自獨立欄位。
+技術分支依序進入 `backtest` 和 `reflection`。fan-in edge 等待 `reflection`、`sentiment`、
+`fundamental`、`chips` 與 `events` 五個分支完成後才執行 `synthesis`。`ResearchState.llm_calls`
+和 `errors` 使用 reducer 合併平行節點的追加結果，其餘 analyst 輸出是各自獨立欄位。
 
 ### Backtest 與 reflection 為何在 synthesis 前
 
@@ -76,10 +80,10 @@ superstep；因此彼此沒有資料依賴的 analyst 可平行執行。
 而不是先寫結論再替它找理由。
 
 `build_decision` 本身是 deterministic Python 規則，會綜合技術分數、歷史勝率、期望值、
-輿情與基本面。回測樣本太少時 confidence 有上限；只有訊號強度、勝率與正期望值都通過時
-才可能得到 `buy_candidate`。Synthesis LLM 負責把結構化決策寫成繁體中文研究摘要並加入
-反方論點，不負責改寫 direction。
-
+輿情、籌碼與基本面。回測樣本太少時 confidence 有上限；只有訊號強度、勝率與正期望值都通過時
+才可能得到 `buy_candidate`。Synthesis LLM 以英文內部推理（同等成本下推理品質較佳）、
+僅輸出繁體中文研究摘要並加入反方論點，不負責改寫 direction；通過 citation 驗證後再經
+OpenCC s2twp 後處理，簡體漂移強制轉為繁中（ASCII 數字與 fact placeholder 位元組不變）。
 `buy_candidate` 另外使用 `atr_2r_v1` 價格政策：只用訊號當日以前的 OHLC 計算
 ATR(14)，止損距離為 2 ATR，目標距離為 2R，進場規則是次一交易日開盤。
 `watch` / `avoid` 不產生可執行價位。政策 ID、訊號日、參考價、ATR 與風報比都寫入
@@ -87,7 +91,7 @@ ATR(14)，止損距離為 2 ATR，目標距離為 2R，進場規則是次一交�
 
 ### Evidence snapshot 與數字引用護欄
 
-Synthesis 前由程式把 technical、sentiment、fundamental、backtest、reflection、decision 與
+Synthesis 前由程式把 technical、sentiment、fundamental、chips、events、backtest、reflection、decision 與
 price policy 的可信 scalar 建成 canonical evidence manifest。每個 fact 有穩定 ID、來源欄位、
 顯示值與分類；完整 manifest 和各來源內容分別計算 SHA-256。貼文 snippet、上游 error note、
 technical free-text detail、decision reason 等文字不會進入可信 facts。
@@ -217,7 +221,7 @@ provider/exporter 前，執行環境仍須自行管理 secret storage、egress �
 
 ## 已知限制
 
-- Supervisor 尚未依問題動態選 analyst；三個 analyst 每次固定 dispatch。
+- Supervisor 尚未依問題動態選 analyst；五個 analyst 每次固定 dispatch。
 - 技術 OHLCV 隔離在單次 `ResearchState`，同 symbol concurrent research 有 regression test；
   snapshot 會隨 API/artifact 回傳，但仍不是可重抓的 vendor vintage archive。
 - Live fundamental 資料沒有綁定研究日的 PIT snapshot；golden eval 因此只評估 deterministic

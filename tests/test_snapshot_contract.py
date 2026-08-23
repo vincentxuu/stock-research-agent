@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 import math
+from datetime import UTC, datetime
 
 import pandas as pd
 import pytest
 from pydantic import ValidationError
 
+from stock_agent.documents import (
+    DocumentBundle,
+    DocumentEvidence,
+    build_evidence,
+    build_research_document,
+)
 from stock_agent.graph.state import (
     BacktestReport,
     Decision,
@@ -19,6 +26,7 @@ from stock_agent.graph.state import (
 )
 from stock_agent.tools.snapshot import (
     build_market_data_snapshot,
+    render_document_manifest,
     render_evidence_manifest,
     validate_and_render_report,
 )
@@ -137,10 +145,7 @@ def test_manifest_and_valid_report_render_exact_snapshot_values():
     rendered, validation = validate_and_render_report(content, snapshot)
 
     assert "{{technical.close}} = 100.00" in manifest
-    assert rendered == (
-        "收盤為 100.00 [technical.close]，"
-        "回測勝率為 60.00% [backtest.win_rate]。"
-    )
+    assert rendered == ("收盤為 100.00 [technical.close]，回測勝率為 60.00% [backtest.win_rate]。")
     assert validation.status == "verified"
     assert validation.cited_fact_ids == ["technical.close", "backtest.win_rate"]
     assert validation.violations == []
@@ -201,3 +206,104 @@ def test_duplicate_fact_ids_are_rejected():
             facts=[fact, fact.model_copy()],
             source_hashes={},
         )
+
+
+# --- M5.2 verifiable document citations ------------------------------------
+
+_DOC_RETRIEVED = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def _document_bundle(*, tamper_quote: bool = False) -> tuple:
+    """A fetched news document plus one verified quote span."""
+    doc = build_research_document(
+        url="https://news.example.com/tsmc",
+        title="法說會報導",
+        publisher="Example News",
+        published_at=datetime(2025, 12, 31, tzinfo=UTC),
+        retrieved_at=_DOC_RETRIEVED,
+        source_type="news",
+        text="台積電法說會指出第三季營收創新高。",
+    )
+    evidence = build_evidence(doc, (0, 10))
+    if tamper_quote:
+        evidence = DocumentEvidence(
+            evidence_id=evidence.evidence_id,
+            document_id=doc.document_id,
+            quote_span=evidence.quote_span,
+            quote="模型自己編造的引述文字",
+        )
+    bundle = DocumentBundle(documents=(doc,), evidences=(evidence,))
+    return doc, evidence, bundle
+
+
+def test_valid_document_citation_expands_verbatim_quote():
+    doc, evidence, bundle = _document_bundle()
+    citation = f"{{{{doc:{doc.document_id}:{evidence.evidence_id}}}}}"
+
+    rendered, validation = validate_and_render_report(
+        f"文件提到 {citation}。", build_market_data_snapshot(_state()), bundle
+    )
+
+    assert validation.status == "verified"
+    assert validation.violations == []
+    assert validation.cited_document_ids == [f"{doc.document_id}:{evidence.evidence_id}"]
+    assert rendered is not None
+    assert "「台積電法說會指出第三」" in rendered
+    assert "(Example News, 2025-12-31)" in rendered
+    assert f"[doc:{doc.document_id}:{evidence.evidence_id}]" in rendered
+
+
+def test_tampered_quote_span_is_rejected_by_guard():
+    doc, evidence, bundle = _document_bundle(tamper_quote=True)
+    citation = f"{{{{doc:{doc.document_id}:{evidence.evidence_id}}}}}"
+
+    rendered, validation = validate_and_render_report(
+        f"文件提到 {citation}。", build_market_data_snapshot(_state()), bundle
+    )
+
+    assert rendered is None
+    assert validation.status == "fallback"
+
+
+def test_unknown_document_citation_rejected_like_unknown_fact():
+    _doc, evidence, bundle = _document_bundle()
+    fake_doc_id = "0" * 64
+    citation = f"{{{{doc:{fake_doc_id}:{evidence.evidence_id}}}}}"
+
+    rendered, validation = validate_and_render_report(
+        f"文件提到 {citation}。", build_market_data_snapshot(_state()), bundle
+    )
+
+    assert rendered is None
+    assert any("unknown evidence IDs" in item for item in validation.violations)
+
+
+def test_render_document_manifest_lists_only_ok_documents():
+    doc, evidence, bundle = _document_bundle()
+
+    manifest = render_document_manifest(bundle)
+
+    assert f"{{{{doc:{doc.document_id}:{evidence.evidence_id}}}}}" in manifest
+    assert "Example News" in manifest and "2025-12-31" in manifest
+    assert evidence.quote in manifest
+
+    # A failed fetch is never citable — the gap stays visible.
+    failed = build_research_document(
+        url="https://news.example.com/broken",
+        title="t",
+        publisher="p",
+        retrieved_at=_DOC_RETRIEVED,
+        text="",
+        fetch_status="failed",
+        fetch_error="boom",
+    )
+    orphan_evidence = DocumentEvidence(
+        evidence_id=str(__import__("uuid").uuid4()),
+        document_id=failed.document_id,
+        quote_span=(0, 2),
+        quote="ab",
+    )
+    empty_manifest = render_document_manifest(
+        DocumentBundle(documents=(failed,), evidences=(orphan_evidence,))
+    )
+    assert failed.document_id not in empty_manifest

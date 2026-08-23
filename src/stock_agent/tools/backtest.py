@@ -7,6 +7,10 @@ Why backtests lie, and what this module does about it:
   close-based signal cannot be traded at that same close.
 - Ignored costs — Taiwan round-trip costs are modeled explicitly: brokerage
   fee 1.425‰ on both sides plus 3‰ securities transaction tax on the sell.
+- For index futures the seam is ``contract_spec``: costs become flat per-lot
+  fees plus 期交稅 on BOTH sides, and per-trade returns are margin-based
+  (leveraged) instead of notional-based.  With ``contract_spec=None`` the
+  equity path below is unchanged, bit for bit.
 - Overlapping trades inflating stats — positions are non-overlapping; a new
   signal during a holding period is ignored.
 - Tiny samples — fewer than MIN_TRADES trades appends an explicit warning
@@ -20,6 +24,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from stock_agent.graph.state import BacktestReport
+from stock_agent.tools.futures import FuturesContractSpec, position_pnl_with_margin
 from stock_agent.tools.indicators import factor_frame
 
 MIN_TRADES = 10
@@ -47,6 +52,18 @@ def net_return(entry_px: float, exit_px: float, costs: CostModel) -> float:
     return cash_out / cost_in - 1
 
 
+def futures_or_equity_return(
+    entry_px: float,
+    exit_px: float,
+    costs: CostModel,
+    contract_spec: FuturesContractSpec | None,
+) -> float:
+    """Equity: notional ratio return. Futures: margin-based (leveraged) return."""
+    if contract_spec is not None:
+        return position_pnl_with_margin(contract_spec, entry_px, exit_px).return_on_margin
+    return net_return(entry_px, exit_px, costs)
+
+
 def simulate_score_strategy(
     df: pd.DataFrame,
     score_threshold: int = 25,
@@ -56,6 +73,7 @@ def simulate_score_strategy(
     signal_start: int | None = None,
     signal_end: int | None = None,
     require_full_horizon: bool = False,
+    contract_spec: FuturesContractSpec | None = None,
 ) -> list[StrategyTrade]:
     """Return non-overlapping trades while restricting where signals may fire.
 
@@ -84,8 +102,11 @@ def simulate_score_strategy(
                     signal_i=i,
                     entry_i=entry_i,
                     exit_i=exit_i,
-                    net_return=net_return(
-                        float(opens.iloc[entry_i]), float(closes.iloc[exit_i]), costs
+                    net_return=futures_or_equity_return(
+                        float(opens.iloc[entry_i]),
+                        float(closes.iloc[exit_i]),
+                        costs,
+                        contract_spec,
                     ),
                 )
             )
@@ -120,9 +141,14 @@ def backtest_score_strategy(
     signal_start: int | None = None,
     signal_end: int | None = None,
     require_full_horizon: bool = False,
+    contract_spec: FuturesContractSpec | None = None,
 ) -> BacktestReport:
     """Replay: enter next open whenever the factor score >= threshold, exit at
-    close after ``hold_days`` sessions. Same factors the analyst reports on."""
+    close after ``hold_days`` sessions. Same factors the analyst reports on.
+
+    With ``contract_spec`` set this becomes a futures replay: costs follow the
+    futures model and every per-trade return is a 保證金 (margin-based) return.
+    """
     costs = costs or CostModel()
     trades = simulate_score_strategy(
         df,
@@ -132,6 +158,7 @@ def backtest_score_strategy(
         signal_start=signal_start,
         signal_end=signal_end,
         require_full_horizon=require_full_horizon,
+        contract_spec=contract_spec,
     )
     returns = [trade.net_return for trade in trades]
     win_rate, avg_return, total_return, max_dd = summarize_returns(returns)
@@ -141,6 +168,12 @@ def backtest_score_strategy(
         warnings.append(f"僅 {len(returns)} 筆交易（<{MIN_TRADES}），統計不具代表性")
     if len(df) < 200:
         warnings.append(f"資料僅 {len(df)} 個交易日，回測期間偏短")
+    if contract_spec is not None:
+        warnings.append(
+            f"期貨成本模型：手續費每口 {contract_spec.fee_per_lot_twd:g} 元（雙邊）、"
+            f"期交稅率 {contract_spec.tax_rate:g}（買賣雙方各課）；"
+            "報酬為保證金基礎（槓桿），非名目本金報酬"
+        )
 
     return BacktestReport(
         symbol=symbol,
@@ -153,7 +186,8 @@ def backtest_score_strategy(
         avg_net_return=avg_return,
         total_return=total_return,
         max_drawdown=max_dd,
-        fee_rate=costs.fee_rate,
-        tax_rate=costs.tax_rate,
+        fee_rate=0.0 if contract_spec else costs.fee_rate,
+        tax_rate=contract_spec.tax_rate if contract_spec else costs.tax_rate,
+        market="futures" if contract_spec else "equity",
         warnings=warnings,
     )

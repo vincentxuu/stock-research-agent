@@ -1,12 +1,16 @@
 """StateGraph assembly.
 
-Topology (M1): supervisor fans out to technical / sentiment / fundamental in
-the SAME superstep — latency is max(analysts), not sum. Technical feeds the
-backtest and matured-decision reflection nodes; the join edge
-["reflection", "sentiment", "fundamental"] → synthesis waits for all branches.
-The backtest node is on by default — an LLM
-conclusion that hasn't been replayed against history is an opinion, not
-research.
+Topology (M5/M7): supervisor → planning → five analysts plus the documents
+node all fan out in the SAME superstep — latency is max(branches), not sum.
+Technical feeds the backtest and matured-decision reflection nodes; the join
+edge ["documents", "reflection", "sentiment", "fundamental", "chips",
+"events"] → synthesis waits for all branches. Synthesis output then passes
+through the deterministic evaluation_gate before END. The backtest node is on
+by default — an LLM conclusion that hasn't been replayed against history and
+gated is an opinion, not research.
+
+NOTE: the join edge lists every branch node explicitly; if the fan-out subset
+changes, the join MUST change with it or the graph deadlocks.
 """
 
 from __future__ import annotations
@@ -19,27 +23,40 @@ import pandas as pd
 from langgraph.graph import END, StateGraph
 
 from stock_agent import llm
+from stock_agent.execution.contracts import StrategyArtifact
+from stock_agent.graph.nodes.execution_gate import evaluate_artifact
 from stock_agent.graph.state import (
     Decision,
     LLMCall,
+    MarketDataSnapshot,
     ReflectionReport,
     ReportValidation,
     ResearchState,
 )
+from stock_agent.planning import build_plan
 from stock_agent.tools.backtest import backtest_score_strategy
+from stock_agent.tools.chips import run_chips_analyst
+from stock_agent.tools.events import run_events_monitor
 from stock_agent.tools.fundamental import fetch_fundamentals
 from stock_agent.tools.indicators import score_technicals
 from stock_agent.tools.market_data import MarketDataError, fetch_ohlcv
 from stock_agent.tools.price_policy import build_price_plan
 from stock_agent.tools.reflection import build_reflection_report, load_decision_log
+from stock_agent.tools.search import (
+    FetchAdapter,
+    PolicyConfig,
+    SearchAdapter,
+    research_documents,
+)
 from stock_agent.tools.sentiment import analyze_sentiment_with_trace, load_cached_posts
 from stock_agent.tools.snapshot import (
     build_market_data_snapshot,
+    render_document_manifest,
     render_evidence_manifest,
     validate_and_render_report,
 )
 
-ANALYSTS = ["technical", "sentiment", "fundamental"]
+ANALYSTS = ["technical", "sentiment", "fundamental", "chips", "events"]
 
 
 def _llm_call(generation: llm.GenerationResult, purpose: str) -> LLMCall:
@@ -86,9 +103,7 @@ def technical_analyst(state: ResearchState) -> dict:
     }
 
 
-def sentiment_analyst(
-    state: ResearchState, model_config: llm.ModelConfig | None = None
-) -> dict:
+def sentiment_analyst(state: ResearchState, model_config: llm.ModelConfig | None = None) -> dict:
     posts = load_cached_posts(state.symbol)
     report, generation = analyze_sentiment_with_trace(
         state.symbol, posts, model_config=model_config
@@ -99,6 +114,42 @@ def sentiment_analyst(
 
 def fundamental_analyst(state: ResearchState) -> dict:
     return {"fundamental": fetch_fundamentals(state.symbol)}
+
+
+def chips_analyst(state: ResearchState) -> dict:
+    return run_chips_analyst(state.symbol)
+
+
+def events_analyst(state: ResearchState) -> dict:
+    return run_events_monitor(state.symbol)
+
+
+def planning_node(state: ResearchState) -> dict:
+    """M5.1: schema-valid deterministic plan BEFORE any analyst executes."""
+    return {"research_plan": build_plan(state)}
+
+
+def documents_node(
+    state: ResearchState,
+    search_adapter: SearchAdapter | None,
+    fetch_adapter: FetchAdapter | None,
+) -> dict:
+    """M5.2 verifiable document sources.
+
+    Runs only when the approved plan includes document_search; unapproved
+    plans and unset adapters degrade into visible source gaps, never into
+    model-filled prose.
+    """
+    plan = state.research_plan
+    if plan is None or "document_search" not in plan.tool_names:
+        return {}
+    if not state.plan_approved:
+        return {"errors": ["計畫未核准：已略過外部文件搜尋（來源缺口保留）"]}
+    if search_adapter is None or fetch_adapter is None:
+        return {"errors": ["文件搜尋未設定 adapter，已降級略過（來源缺口保留）"]}
+    query = state.request_objective or state.question or f"{state.symbol} 法說會 新聞"
+    bundle = research_documents(query, PolicyConfig(), search_adapter, fetch_adapter)
+    return {"document_bundle": bundle}
 
 
 def backtest_node(state: ResearchState) -> dict:
@@ -174,12 +225,14 @@ def build_decision(
     if senti and senti.n_posts:
         target = reasons if senti.score > 0.2 else counter_parts if senti.score < -0.2 else None
         if target is not None:
-            target.append(f"輿情{'偏多' if senti.score > 0 else '偏空'}（{senti.n_posts} 則，score={senti.score}）")
+            lean = "偏多" if senti.score > 0 else "偏空"
+            target.append(f"輿情{lean}（{senti.n_posts} 則，score={senti.score}）")
     if fund:
         if fund.inst_trend == "buying":
             reasons.append(f"三大法人近{20}日偏買（淨買超 {fund.inst_net_buy_20d:,.0f} 股）")
         elif fund.inst_trend == "selling":
-            counter_parts.append(f"三大法人近{20}日偏賣（淨賣超 {abs(fund.inst_net_buy_20d or 0):,.0f} 股）")
+            sold = abs(fund.inst_net_buy_20d or 0)
+            counter_parts.append(f"三大法人近{20}日偏賣（淨賣超 {sold:,.0f} 股）")
         if fund.revenue_yoy is not None:
             (reasons if fund.revenue_yoy > 0 else counter_parts).append(
                 f"{fund.revenue_month} 月營收 YoY {fund.revenue_yoy:+.1%}"
@@ -209,7 +262,7 @@ def build_decision(
 
 def _build_prompt(state: ResearchState) -> str:
     snapshot = state.snapshot or build_market_data_snapshot(state, state.market_data)
-    return (
+    prompt = (
         "你是台股研究員。只能根據下方 verified evidence snapshot，綜合技術面、輿情、"
         "法人籌碼/營收，以及『同款訊號的歷史回測』"
         "產出研究摘要（繁體中文），必須包含：結論、依據、回測數據如何支持或削弱結論、"
@@ -222,9 +275,17 @@ def _build_prompt(state: ResearchState) -> str:
         "系統會在驗證後展開真值。不要使用數字編號清單。任何裸數字或未知 placeholder"
         "都會使整份輸出被拒絕。\n\n"
         f"Verified evidence snapshot（snapshot_id={snapshot.snapshot_id}）：\n"
-        f"{render_evidence_manifest(snapshot)}\n\n"
-        f"使用者問題：{state.question or '（無，做一般波段評估）'}"
+        f"{render_evidence_manifest(snapshot)}"
     )
+    if state.document_bundle is not None:
+        prompt += (
+            "\n\n"
+            "文件引用契約：外部文件內容只能透過下方 manifest 的 {{doc:...}} "
+            "placeholder 引用（quote 必須逐字來自文件），不可自行轉述或補寫。\n\n"
+            f"Verified document manifest：\n{render_document_manifest(state.document_bundle)}"
+        )
+    prompt += f"\n\n使用者問題：{state.question or '（無，做一般波段評估）'}"
+    return prompt
 
 
 def _template_report(state: ResearchState) -> str:
@@ -236,7 +297,8 @@ def _template_report(state: ResearchState) -> str:
         f"# {tech.symbol} 研究快報（規則式，未經 LLM 潤飾）",
         (
             f"收盤 {tech.close:.2f}｜評分 {tech.total_score}/{tech.max_score}｜"
-            f"結論 **{dec.direction if dec else tech.stance}**（信心 {dec.confidence if dec else '—'}）"
+            f"結論 **{dec.direction if dec else tech.stance}**"
+            f"（信心 {dec.confidence if dec else '—'}）"
         ),
         "",
         "## 技術面",
@@ -247,8 +309,8 @@ def _template_report(state: ResearchState) -> str:
             "",
             "## 輿情",
             (
-                f"- {senti.n_posts} 則貼文｜多 {senti.positive}／空 {senti.negative}／中性 {senti.neutral}"
-                f"｜score {senti.score:+.2f}（{senti.method}）"
+                f"- {senti.n_posts} 則貼文｜多 {senti.positive}／空 {senti.negative}"
+                f"／中性 {senti.neutral}｜score {senti.score:+.2f}（{senti.method}）"
                 if senti.n_posts
                 else "- 無快取輿情資料（用 threads-scraper 預抓後放入 data/sentiment/）"
             ),
@@ -256,14 +318,17 @@ def _template_report(state: ResearchState) -> str:
     if fund:
         lines += ["", "## 籌碼與營收"]
         if fund.inst_net_buy_20d is not None:
-            lines.append(f"- 三大法人近 20 日淨買賣超：{fund.inst_net_buy_20d:+,.0f} 股（{fund.inst_trend}）")
+            lines.append(
+                f"- 三大法人近 20 日淨買賣超：{fund.inst_net_buy_20d:+,.0f} 股（{fund.inst_trend}）"
+            )
         if fund.revenue_yoy is not None:
             lines.append(f"- {fund.revenue_month} 月營收 YoY：{fund.revenue_yoy:+.1%}")
         lines += [f"- ⚠️ {n}" for n in fund.notes]
     if bt:
+        fees = f"含手續費 {bt.fee_rate:.4%}×2 + 證交稅 {bt.tax_rate:.2%}"
         lines += [
             "",
-            f"## 回測問責（{bt.period_start} ~ {bt.period_end}，含手續費 {bt.fee_rate:.4%}×2 + 證交稅 {bt.tax_rate:.2%}）",
+            f"## 回測問責（{bt.period_start} ~ {bt.period_end}，{fees}）",
             f"- 規則：{bt.entry_rule}，持有 {bt.hold_days} 日",
             (
                 f"- {bt.n_trades} 筆｜勝率 {bt.win_rate:.0%}｜單筆期望值 {bt.avg_net_return:.2%}｜"
@@ -300,8 +365,43 @@ def _template_report(state: ResearchState) -> str:
             lines.append(f"- {plan.status}；本次不產生可執行目標價或止損價")
     if dec:
         lines += ["", "## 反方論點", dec.counterpoint]
-    lines += ["", "> 僅供研究，不構成投資建議。設定 ANTHROPIC_API_KEY 或安裝 claude CLI 可產出 LLM 研究摘要。"]
+    lines += [
+        "",
+        "> 僅供研究，不構成投資建議。"
+        "設定 ANTHROPIC_API_KEY 或安裝 claude CLI 可產出 LLM 研究摘要。",
+    ]
     return "\n".join(lines)
+
+
+def _build_strategy_artifact(
+    state: ResearchState, snapshot: MarketDataSnapshot
+) -> StrategyArtifact:
+    """Content-address M7.1 artifact for the deterministic strategy this run used.
+
+    The 'code' is the frozen rule text (atr_2r_v1 price policy + entry rule),
+    not arbitrary Python: the evaluation gate scans it with a static policy.
+    Out-of-sample walk-forward numbers are only added when actually available;
+    gates that lack evidence fail closed downstream.
+    """
+    parameters: dict[str, str | int | float | bool | None] = {
+        "price_policy": "atr_2r_v1",
+    }
+    code_lines = [
+        f"symbol = {state.symbol!r}",
+        "strategy = 'deterministic factor threshold + atr_2r_v1 exits'",
+    ]
+    if state.backtest is not None:
+        parameters["hold_days"] = int(state.backtest.hold_days)
+        code_lines.append(f"entry_rule = {state.backtest.entry_rule!r}")
+        code_lines.append(f"hold_days = {int(state.backtest.hold_days)}")
+    metadata: dict[str, str | int | float | bool | None] = {"point_in_time": True}
+    return StrategyArtifact.create(
+        code="\n".join(code_lines),
+        parameters=parameters,
+        universe=(state.symbol,),
+        data_snapshot_id=snapshot.snapshot_id,
+        metadata=metadata,
+    )
 
 
 def synthesis(state: ResearchState, model_config: llm.ModelConfig | None = None) -> dict:
@@ -310,21 +410,38 @@ def synthesis(state: ResearchState, model_config: llm.ModelConfig | None = None)
     state = state.model_copy(update={"decision": decision})
     snapshot = build_market_data_snapshot(state, market_data)
     state = state.model_copy(update={"snapshot": snapshot})
-    generation = llm.generate_result(
-        _build_prompt(state), role="synthesis", config=model_config
+    # M5.1 defense-in-depth: CLI/API block unapproved plans before invoking the
+    # graph; this guard also holds inside the graph — an unapproved high-cost
+    # plan never reaches the model.
+    plan_blocked = bool(
+        state.research_plan is not None
+        and state.research_plan.needs_approval
+        and not state.plan_approved
+    )
+    generation = (
+        None
+        if plan_blocked
+        else llm.generate_result(_build_prompt(state), role="synthesis", config=model_config)
     )
     # The negative-expectancy rule is a product invariant, not a prompt hint.
     # A provider can ignore instructions, so never surface its prose when it
     # could contradict the deterministic backtest-accountable decision.
     negative_expectancy = bool(
-        state.backtest
-        and state.backtest.n_trades
-        and state.backtest.avg_net_return <= 0
+        state.backtest and state.backtest.n_trades and state.backtest.avg_net_return <= 0
     )
     validation: ReportValidation
     errors: list[str] = []
-    if generation.content and not negative_expectancy:
-        verified_report, validation = validate_and_render_report(generation.content, snapshot)
+    report: str
+    if generation is None:
+        report = _template_report(state)
+        validation = ReportValidation(
+            status="not_applicable",
+            violations=["plan_not_approved"],
+        )
+    elif generation.content and not negative_expectancy:
+        verified_report, validation = validate_and_render_report(
+            generation.content, snapshot, state.document_bundle
+        )
         if verified_report is None:
             report = _template_report(state)
             errors.append("LLM 報告未通過 snapshot citation 驗證，已改用規則式報告")
@@ -342,37 +459,60 @@ def synthesis(state: ResearchState, model_config: llm.ModelConfig | None = None)
             status="not_applicable",
             violations=["llm_output_unavailable"],
         )
-    calls = [_llm_call(generation, "research_synthesis")]
+    calls = [_llm_call(generation, "research_synthesis")] if generation else []
+    artifact = _build_strategy_artifact(state, snapshot)
     return {
         "decision": decision,
         "snapshot": snapshot,
         "report_validation": validation,
         "report": report,
+        "artifact": artifact,
         "llm_calls": calls,
         "errors": errors,
     }
 
 
-def build_graph(model_config: llm.ModelConfig | None = None):
+def build_graph(
+    model_config: llm.ModelConfig | None = None,
+    document_search_adapter: SearchAdapter | None = None,
+    document_fetch_adapter: FetchAdapter | None = None,
+):
     g = StateGraph(ResearchState)
     g.add_node("supervisor", supervisor)
+    g.add_node("planning", planning_node)
     g.add_node("technical", technical_analyst)
     g.add_node("sentiment", lambda state: sentiment_analyst(state, model_config))
     g.add_node("fundamental", fundamental_analyst)
+    g.add_node("chips", chips_analyst)
+    g.add_node("events", events_analyst)
+    g.add_node(
+        "documents",
+        lambda state: documents_node(state, document_search_adapter, document_fetch_adapter),
+    )
     g.add_node("backtest", backtest_node)
     g.add_node("reflection", reflection_node)
     g.add_node("synthesis", lambda state: synthesis(state, model_config))
+    # Deterministic hard gates after synthesis; LLM/reviewer can never flip
+    # a fail to pass (M7.1).
+    g.add_node("evaluation_gate", evaluate_artifact)
     g.set_entry_point("supervisor")
+    g.add_edge("supervisor", "planning")
     # Returning a list of node names dispatches every listed analyst in the
-    # same superstep — parallel fan-out, not a serial chain.
+    # same superstep — parallel fan-out, not a serial chain. documents self-
+    # guards on the approved plan, so it is always dispatched.
     g.add_conditional_edges(
-        "supervisor",
-        lambda s: s.analysts,
-        {name: name for name in ANALYSTS},
+        "planning",
+        lambda s: [*s.analysts, "documents"],
+        {name: name for name in [*ANALYSTS, "documents"]},
     )
     g.add_edge("technical", "backtest")
     g.add_edge("backtest", "reflection")
-    # Fan-in: synthesis waits for every branch.
-    g.add_edge(["reflection", "sentiment", "fundamental"], "synthesis")
-    g.add_edge("synthesis", END)
+    # Fan-in: synthesis waits for every branch. Keep in sync with the
+    # dispatch list above.
+    g.add_edge(
+        ["documents", "reflection", "sentiment", "fundamental", "chips", "events"],
+        "synthesis",
+    )
+    g.add_edge("synthesis", "evaluation_gate")
+    g.add_edge("evaluation_gate", END)
     return g.compile()

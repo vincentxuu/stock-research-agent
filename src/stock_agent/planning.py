@@ -84,7 +84,9 @@ TOOL_REGISTRY: Mapping[str, ToolSpec] = {
         ),
         ToolSpec(
             name="backtest",
-            input_schema_hint="(symbol: str, df: DataFrame, score_threshold: int) -> BacktestReport",
+            input_schema_hint=(
+                "(symbol: str, df: DataFrame, score_threshold: int) -> BacktestReport"
+            ),
             sensitivity="public",
             cost_weight=2.0,
             side_effect="read_only",
@@ -99,6 +101,20 @@ TOOL_REGISTRY: Mapping[str, ToolSpec] = {
         ToolSpec(
             name="fundamental",
             input_schema_hint="(symbol: str) -> FundamentalReport",
+            sensitivity="public",
+            cost_weight=1.0,
+            side_effect="read_only",
+        ),
+        ToolSpec(
+            name="chips_analysis",
+            input_schema_hint="(symbol: str) -> ChipsReport",
+            sensitivity="public",
+            cost_weight=1.0,
+            side_effect="read_only",
+        ),
+        ToolSpec(
+            name="event_monitor",
+            input_schema_hint="(symbol: str) -> EventReport",
             sensitivity="public",
             cost_weight=1.0,
             side_effect="read_only",
@@ -127,6 +143,12 @@ class PlanStep(BaseModel):
     reason: str = Field(min_length=1)
     data_period: str | None = None
     evidence_kind: EvidenceKind | None = None
+    # Tool registry details for execution governance
+    permissions: tuple[str, ...] = Field(default_factory=tuple)
+    timeout_seconds: float | None = None
+    retry_policy: dict | None = None
+    sensitivity: Sensitivity = "public"
+    side_effect: SideEffect = "read_only"
 
     @field_validator("tool_name")
     @classmethod
@@ -161,8 +183,7 @@ class ResearchPlan(BaseModel):
         approval — 未核准 plan 不執行外部搜尋或高成本模型.
         """
         return any(
-            TOOL_REGISTRY[step.tool_name].side_effect == "external_call"
-            for step in self.steps
+            TOOL_REGISTRY[step.tool_name].side_effect == "external_call" for step in self.steps
         )
 
 
@@ -232,13 +253,13 @@ def build_plan(state: ResearchState) -> ResearchPlan:
         objective=state.request_objective or state.question or f"{state.symbol} 波段評估",
         steps=tuple(steps),
         estimated_llm_calls=estimated_llm_calls,
-        cost_budget_usd=state.max_cost_usd if state.max_cost_usd is not None else DEFAULT_COST_BUDGET_USD,
+        cost_budget_usd=state.max_cost_usd
+        if state.max_cost_usd is not None
+        else DEFAULT_COST_BUDGET_USD,
     )
 
 
-def validate_plan(
-    plan: ResearchPlan, *, approved: bool, actual_llm_calls: int = 0
-) -> None:
+def validate_plan(plan: ResearchPlan, *, approved: bool, actual_llm_calls: int = 0) -> None:
     """Fail closed on unapproved high-cost plans and over-budget runs."""
     if plan.needs_approval and not approved:
         external = sorted(

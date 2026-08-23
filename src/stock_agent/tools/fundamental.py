@@ -71,9 +71,7 @@ def fetch_fundamentals(symbol: str) -> FundamentalReport:
 
     revenue_month, revenue_yoy = None, None
     try:
-        rows = _get(
-            "TaiwanStockMonthRevenue", symbol, (today - timedelta(days=430)).isoformat()
-        )
+        rows = _get("TaiwanStockMonthRevenue", symbol, (today - timedelta(days=430)).isoformat())
         revenue_month, revenue_yoy = _revenue_yoy(rows)
     except (requests.RequestException, RuntimeError, KeyError) as exc:
         notes.append(f"月營收取得失敗：{exc}")

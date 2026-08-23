@@ -34,11 +34,7 @@ def fetch_ohlcv(
     ``start``/``end`` support reproducible historical eval windows. When they
     are supplied they take precedence over yfinance's relative ``period``.
     """
-    candidates = (
-        [symbol]
-        if "." in symbol
-        else [f"{symbol}.TW", f"{symbol}.TWO"]
-    )
+    candidates = [symbol] if "." in symbol else [f"{symbol}.TW", f"{symbol}.TWO"]
     failures = []
     for ticker in candidates:
         window = {"start": start, "end": end} if start or end else {"period": period}
@@ -58,6 +54,4 @@ def fetch_ohlcv(
             return normalized
         failures.append(f"{ticker}: empty")
     detail = "; ".join(failures)
-    raise MarketDataError(
-        f"No OHLCV data for {symbol} (tried {', '.join(candidates)}; {detail})"
-    )
+    raise MarketDataError(f"No OHLCV data for {symbol} (tried {', '.join(candidates)}; {detail})")

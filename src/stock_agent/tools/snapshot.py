@@ -16,14 +16,18 @@ from typing import Any
 
 import pandas as pd
 
+from stock_agent.documents import DocumentBundle, verify_evidence
 from stock_agent.graph.state import (
     EvidenceFact,
     MarketDataSnapshot,
     ReportValidation,
     ResearchState,
 )
+from stock_agent.tools.chips import build_chips_facts
+from stock_agent.tools.events import build_event_facts
 
 _PLACEHOLDER = re.compile(r"\{\{([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)\}\}")
+_DOC_PLACEHOLDER = re.compile(r"\{\{doc:([0-9a-f]{16,64}):([0-9a-f-]+)\}\}")
 _ARABIC_DIGIT = re.compile(r"\d")
 _CHINESE_NUMBER = "零〇一二兩三四五六七八九十百千萬億兆"
 _CHINESE_QUANTITY_PATTERNS = (
@@ -61,9 +65,7 @@ def _display(value: str | int | float | bool, unit: str | None) -> str:  # noqa:
             return f"{value:+,.0f} 股"
         return f"{value:.4g}"
     if isinstance(value, int):
-        suffix = {"sessions": " 個交易日", "posts": " 則", "trades": " 筆"}.get(
-            unit, ""
-        )
+        suffix = {"sessions": " 個交易日", "posts": " 則", "trades": " 筆"}.get(unit, "")
         return f"{value:,}{suffix}"
     return value
 
@@ -173,6 +175,13 @@ def build_market_data_snapshot(
             fundamental.inst_trend,
         )
 
+    # M4: chips/events scalars join the canonical snapshot so report prose can
+    # cite them through fact IDs like any other analyst output.
+    if state.chips is not None:
+        facts.extend(build_chips_facts(state.chips))
+    if state.events is not None:
+        facts.extend(build_event_facts(state.events))
+
     backtest = state.backtest
     if backtest:
         for name in ("period_start", "period_end"):
@@ -180,9 +189,21 @@ def build_market_data_snapshot(
         add("backtest.hold_days", "backtest", "backtest.hold_days", backtest.hold_days, "sessions")
         add("backtest.n_trades", "backtest", "backtest.n_trades", backtest.n_trades, "trades")
         for name in ("win_rate", "avg_net_return", "total_return", "max_drawdown"):
-            add(f"backtest.{name}", "backtest", f"backtest.{name}", getattr(backtest, name), "percent")
+            add(
+                f"backtest.{name}",
+                "backtest",
+                f"backtest.{name}",
+                getattr(backtest, name),
+                "percent",
+            )
         for name in ("fee_rate", "tax_rate"):
-            add(f"backtest.{name}", "backtest", f"backtest.{name}", getattr(backtest, name), "percent")
+            add(
+                f"backtest.{name}",
+                "backtest",
+                f"backtest.{name}",
+                getattr(backtest, name),
+                "percent",
+            )
 
     reflection = state.reflection
     if reflection:
@@ -202,7 +223,12 @@ def build_market_data_snapshot(
         for index, item in enumerate(reflection.reflections):
             prefix = f"reflection.items.{index}"
             for name in ("decision_as_of", "direction", "entry_date", "exit_date"):
-                add(f"{prefix}.{name}", "reflection", f"reflections.{index}.{name}", getattr(item, name))
+                add(
+                    f"{prefix}.{name}",
+                    "reflection",
+                    f"reflections.{index}.{name}",
+                    getattr(item, name),
+                )
             add(
                 f"{prefix}.horizon_sessions",
                 "reflection",
@@ -219,13 +245,20 @@ def build_market_data_snapshot(
                     "percent",
                 )
             for name in ("realized_outcome", "alpha_outcome", "absolute_correct", "alpha_correct"):
-                add(f"{prefix}.{name}", "reflection", f"reflections.{index}.{name}", getattr(item, name))
+                add(
+                    f"{prefix}.{name}",
+                    "reflection",
+                    f"reflections.{index}.{name}",
+                    getattr(item, name),
+                )
 
     decision = state.decision
     if decision:
         for name in ("as_of", "direction"):
             add(f"decision.{name}", "decision", f"decision.{name}", getattr(decision, name))
-        add("decision.confidence", "decision", "decision.confidence", decision.confidence, "percent")
+        add(
+            "decision.confidence", "decision", "decision.confidence", decision.confidence, "percent"
+        )
         add(
             "decision.technical_score",
             "decision",
@@ -244,7 +277,12 @@ def build_market_data_snapshot(
         plan = decision.price_plan
         if plan:
             for name in ("policy_id", "status", "signal_date", "entry_rule"):
-                add(f"price_plan.{name}", "price_plan", f"decision.price_plan.{name}", getattr(plan, name))
+                add(
+                    f"price_plan.{name}",
+                    "price_plan",
+                    f"decision.price_plan.{name}",
+                    getattr(plan, name),
+                )
             for name in ("reference_price", "atr_14", "stop_loss", "target_price"):
                 add(
                     f"price_plan.{name}",
@@ -268,7 +306,13 @@ def build_market_data_snapshot(
         for name in ("open", "high", "low", "close", "volume"):
             if name in last:
                 unit = "shares" if name == "volume" else "price"
-                add(f"market.{name}", "market", f"market_data.latest.{name}", float(last[name]), unit)
+                add(
+                    f"market.{name}",
+                    "market",
+                    f"market_data.latest.{name}",
+                    float(last[name]),
+                    unit,
+                )
 
     facts.sort(key=lambda fact: fact.id)
     categories: dict[str, list[dict[str, Any]]] = {}
@@ -308,13 +352,54 @@ def render_evidence_manifest(snapshot: MarketDataSnapshot) -> str:
     return "\n".join(lines)
 
 
+def render_document_manifest(bundle: DocumentBundle) -> str:
+    """Render the only document citations an LLM is allowed to use.
+
+    Failed documents are never citable — the gap stays visible instead of
+    being filled in by the model.
+    """
+    docs_by_id = {doc.document_id: doc for doc in bundle.documents}
+    lines = ["文件引用只能使用下列完整 placeholder；quote 必須逐字來自文件："]
+    for evidence in bundle.evidences:
+        doc = docs_by_id.get(evidence.document_id)
+        if doc is None or doc.fetch_status != "ok":
+            continue
+        published = doc.published_at.strftime("%Y-%m-%d") if doc.published_at else "日期未知"
+        citation = f"{{{{doc:{evidence.document_id}:{evidence.evidence_id}}}}}"
+        lines.append(f"- {citation} — {doc.publisher or doc.url} {published}「{evidence.quote}」")
+    return "\n".join(lines)
+
+
+def _document_evidence_index(
+    bundle: DocumentBundle | None,
+) -> dict[tuple[str, str], tuple[Any, Any]]:
+    """Map (document_id, evidence_id) to (evidence, document).
+
+    Evidences whose document is absent from the bundle resolve to nothing:
+    citing them is an unknown citation, same as a fabricated fact id.
+    """
+    if bundle is None:
+        return {}
+    docs_by_id = {doc.document_id: doc for doc in bundle.documents}
+    return {
+        (evidence.document_id, evidence.evidence_id): (
+            evidence,
+            docs_by_id[evidence.document_id],
+        )
+        for evidence in bundle.evidences
+        if evidence.document_id in docs_by_id
+    }
+
+
 def _chinese_quantity_matches(content: str) -> Iterable[str]:
     for pattern in _CHINESE_QUANTITY_PATTERNS:
         yield from (match.group() for match in pattern.finditer(content))
 
 
 def validate_and_render_report(
-    content: str | None, snapshot: MarketDataSnapshot
+    content: str | None,
+    snapshot: MarketDataSnapshot,
+    document_bundle: DocumentBundle | None = None,
 ) -> tuple[str | None, ReportValidation]:
     """Validate LLM prose and atomically expand verified evidence placeholders."""
 
@@ -323,12 +408,28 @@ def validate_and_render_report(
 
     facts = {fact.id: fact for fact in snapshot.facts}
     cited = _PLACEHOLDER.findall(content)
+    cited_docs = _DOC_PLACEHOLDER.findall(content)
+    doc_index = _document_evidence_index(document_bundle)
     violations: list[str] = []
     unknown = sorted(set(cited) - facts.keys())
+    unresolved_docs = [(did, eid) for did, eid in cited_docs if (did, eid) not in doc_index]
+    unknown += sorted(f"doc:{did}:{eid}" for did, eid in unresolved_docs)
     if unknown:
         violations.append("unknown evidence IDs: " + ", ".join(unknown))
 
-    scrubbed = _PLACEHOLDER.sub("EVIDENCE", content)
+    # Tamper check: the quote must still equal the fetched text at the span.
+    tampered = [
+        (did, eid)
+        for did, eid in cited_docs
+        if (did, eid) in doc_index and not verify_evidence(*doc_index[(did, eid)])
+    ]
+    if tampered:
+        violations.append("document evidence quote mismatch")
+
+    # Doc placeholders are scrubbed before numeric scans: quote content is
+    # verbatim fetched text expanded from the document itself, so the model
+    # cannot fabricate numbers by citing it.
+    scrubbed = _PLACEHOLDER.sub("EVIDENCE", _DOC_PLACEHOLDER.sub("EVIDENCE", content))
     if "{{" in scrubbed or "}}" in scrubbed:
         violations.append("malformed evidence placeholder")
     if _ARABIC_DIGIT.search(scrubbed):
@@ -338,18 +439,29 @@ def validate_and_render_report(
         violations.append("Chinese quantity outside evidence placeholder: " + ", ".join(quantities))
 
     cited_unique = list(dict.fromkeys(cited))
+    cited_doc_unique = list(dict.fromkeys(cited_docs))
     if violations:
         return None, ReportValidation(
             status="fallback",
             cited_fact_ids=cited_unique,
+            cited_document_ids=[f"{did}:{eid}" for did, eid in cited_doc_unique],
             violations=violations,
         )
 
+    def _expand_doc(match: re.Match[str]) -> str:
+        did, eid = match.groups()
+        evidence, doc = doc_index[(did, eid)]
+        published = doc.published_at.strftime("%Y-%m-%d") if doc.published_at else "日期未知"
+        source = doc.publisher or doc.url
+        return f"「{evidence.quote}」({source}, {published}) [doc:{did}:{eid}]"
+
+    rendered = _DOC_PLACEHOLDER.sub(_expand_doc, content)
     rendered = _PLACEHOLDER.sub(
         lambda match: f"{facts[match.group(1)].display} [{match.group(1)}]",
-        content,
+        rendered,
     )
     return rendered, ReportValidation(
         status="verified",
         cited_fact_ids=cited_unique,
+        cited_document_ids=[f"{did}:{eid}" for did, eid in cited_doc_unique],
     )

@@ -12,6 +12,10 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from stock_agent.documents import DocumentBundle
+from stock_agent.execution.contracts import EvaluationReport, StrategyArtifact
+from stock_agent.planning import ResearchPlan
+
 
 class EvidenceFact(BaseModel):
     """One scalar value that report prose may cite through its stable ID."""
@@ -55,6 +59,8 @@ class ReportValidation(BaseModel):
     status: Literal["verified", "fallback", "not_applicable"] = "not_applicable"
     cited_fact_ids: list[str] = Field(default_factory=list)
     violations: list[str] = Field(default_factory=list)
+    # M5.2: document citations ("doc:<document_id>:<evidence_id>") the prose used.
+    cited_document_ids: list[str] = Field(default_factory=list)
 
 
 class TechnicalSignal(BaseModel):
@@ -103,6 +109,62 @@ class FundamentalReport(BaseModel):
     notes: list[str] = []
 
 
+class ChipsReport(BaseModel):
+    """籌碼分析師輸出：三大法人分類、融資融券、借券（PLAN.md M4）。
+
+    All share counts are shares (股); nets cover the last 20 trading sessions.
+    EvidenceFact IDs: chips.foreign_net_20d / trust / dealer / trend /
+    margin_balance_change / short_margin_change / borrow_sell_20d
+    (see stock_agent.tools.chips.build_chips_facts).
+    """
+
+    symbol: str
+    as_of: str
+    foreign_net_20d: float | None = Field(
+        default=None, description="外資及陸資 20 交易日淨買賣超（股）"
+    )
+    trust_net_20d: float | None = Field(default=None, description="投信 20 交易日淨買賣超（股）")
+    dealer_net_20d: float | None = Field(
+        default=None, description="自營商（含避險）20 交易日淨買賣超（股）"
+    )
+    trend: Literal["buying", "selling", "mixed", "unknown"] = "unknown"
+    margin_balance_change: float | None = Field(
+        default=None, description="融資餘額 20 日變化（股）；正數=融資增加"
+    )
+    short_margin_change: float | None = Field(
+        default=None, description="融券餘額 20 日變化（股）；正數=融券增加"
+    )
+    borrow_sell_20d: float | None = Field(default=None, description="借券成交 20 日總量（股）")
+    notes: list[str] = []
+
+
+class MarketEvent(BaseModel):
+    """One point-in-time-verifiable corporate/market event."""
+
+    type: Literal["disposition", "dividend", "conference"]
+    date: str = Field(description="ISO event date (處置期間結束日／除權息交易日／法說會日)")
+    description: str
+    status: Literal["past", "upcoming"] = Field(
+        description="Relative to as_of; upcoming requires a historically verifiable announcement"
+    )
+
+
+class EventReport(BaseModel):
+    """事件監控輸出：處置股／除權息／法說會（PLAN.md M4）。
+
+    Future-dated events enter `events` only when their announcement date is
+    verifiably ≤ as_of; anything unverifiable degrades into `notes`.
+    EvidenceFact IDs: events.total, events.{type}_count,
+    events.items.{index}.date/.type/.status
+    (see stock_agent.tools.events.build_event_facts).
+    """
+
+    symbol: str
+    as_of: str
+    events: list[MarketEvent] = []
+    notes: list[str] = []
+
+
 class BacktestReport(BaseModel):
     """Historical accountability for the analyst's signal: same factors, same
     thresholds, replayed point-in-time with Taiwan trading costs."""
@@ -119,6 +181,7 @@ class BacktestReport(BaseModel):
     max_drawdown: float = Field(le=0)
     fee_rate: float
     tax_rate: float
+    market: Literal["equity", "futures"] = "equity"
     warnings: list[str] = []
 
 
@@ -197,13 +260,17 @@ class LLMCall(BaseModel):
 class ResearchState(BaseModel):
     """State threaded through the LangGraph StateGraph."""
 
-    symbol: str
+    symbol: Annotated[str, lambda a, b: a or b]
     question: str = ""
     # Which analysts the supervisor decided to dispatch.
-    analysts: list[Literal["technical", "sentiment", "fundamental"]] = []
+    analysts: list[Literal["technical", "sentiment", "fundamental", "chips", "events"]] = []
     technical: TechnicalReport | None = None
     sentiment: SentimentReport | None = None
-    fundamental: FundamentalReport | None = None
+    fundamental: Annotated[
+        FundamentalReport | None, lambda a, b: b if a is None or a == [] else a
+    ] = None
+    chips: Annotated[ChipsReport | None, lambda a, b: b if a is None or a == [] else a] = None
+    events: Annotated[EventReport | None, lambda a, b: b if a is None or a == [] else a] = None
     backtest: BacktestReport | None = None
     reflection: ReflectionReport | None = None
     decision: Decision | None = None
@@ -215,3 +282,26 @@ class ResearchState(BaseModel):
     llm_calls: Annotated[list[LLMCall], operator.add] = []
     # Reducer required: parallel analysts may append errors in the same superstep.
     errors: Annotated[list[str], operator.add] = []
+    # --- M7.1 execution contract chain (docs/m7.1-contracts.md) ---
+    # Immutable, content-addressed strategy bundle built by synthesis.
+    artifact: StrategyArtifact | None = None
+    # Deterministic hard-gate evaluation of the artifact. Emitted by the
+    # evaluation gate node; never by an LLM.
+    evaluation: EvaluationReport | None = None
+    # Approval carries ONLY the id: the reviewer identity and account
+    # alias inside an ApprovalDecision must never enter LLM-visible
+    # state (PLAN.md M7: execution capability and credentials stay out
+    # of the Research Agent). M7.2 attaches the interrupt that sets it.
+    approval_decision_id: str | None = None
+    # --- M5.2 verifiable document sources (PLAN.md) ---
+    # Fetched documents and citable quote spans; search snippets never enter here.
+    document_bundle: DocumentBundle | None = None
+    # --- M5.1 research request & execution-plan contract (PLAN.md) ---
+    # The quant's request contract; drives deterministic plan routing.
+    request_objective: str | None = None
+    required_evidence: tuple[str, ...] = ()
+    max_cost_usd: float | None = None
+    # Built by the planning node (or supplied pre-approved by CLI/API);
+    # validate_plan enforces approval/budget before high-cost execution.
+    research_plan: ResearchPlan | None = None
+    plan_approved: bool = False

@@ -6,6 +6,7 @@ import os
 from typing import Any
 
 from stock_agent.graph.state import LLMCall
+from stock_agent.reviews import ResearchReview
 
 
 def summarize_cost(calls: list[LLMCall]) -> dict[str, Any]:
@@ -97,3 +98,43 @@ def export_langfuse(
         "trace_id": trace_id,
         "trace_url": trace_url,
     }
+
+
+def export_review_scores(trace_id: str | None, review: ResearchReview) -> dict[str, Any]:
+    """Export structured human-review scores onto a Langfuse trace.
+
+    Only numeric scores and the verdict count are exported; comment text and
+    reason prose never leave the local review store. Mirrors
+    :func:`export_langfuse`: no-op with a status payload when disabled.
+    """
+    public_key = os.environ.get("LANGFUSE_PUBLIC_KEY")
+    secret_key = os.environ.get("LANGFUSE_SECRET_KEY")
+    if not public_key or not secret_key:
+        return {"enabled": False, "status": "credentials_missing"}
+    try:
+        from langfuse import Langfuse
+
+        client = Langfuse(
+            public_key=public_key,
+            secret_key=secret_key,
+            base_url=os.environ.get("LANGFUSE_BASE_URL") or os.environ.get("LANGFUSE_HOST"),
+        )
+        if not client.auth_check():
+            return {"enabled": True, "status": "auth_failed"}
+        resolved_trace_id = trace_id or client.create_trace_id()
+        for key in sorted(review.scores):
+            client.create_score(
+                trace_id=resolved_trace_id,
+                name=f"review.{key}",
+                value=float(review.scores[key]),
+            )
+        client.create_score(
+            trace_id=resolved_trace_id,
+            name=f"review.verdict.{review.verdict}",
+            value=1.0,
+            data_type="CATEGORICAL",
+        )
+        client.flush()
+    except Exception as exc:  # noqa: BLE001 - observability must never break reviews.
+        return {"enabled": True, "status": "export_error", "error_type": type(exc).__name__}
+    return {"enabled": True, "status": "exported", "trace_id": resolved_trace_id}

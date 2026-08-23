@@ -48,3 +48,11 @@ def test_no_lookahead_future_data_does_not_change_early_trades():
     # have been clipped by the truncated frame's edge.
     n_comparable = max(truncated.n_trades - 1, 0)
     assert full.n_trades >= n_comparable
+
+
+def test_equity_path_bit_identical_with_explicit_none_contract_spec():
+    df = _fake_ohlcv()
+    base = backtest_score_strategy("TEST", df, score_threshold=15)
+    explicit = backtest_score_strategy("TEST", df, score_threshold=15, contract_spec=None)
+    assert base.market == "equity"
+    assert base.model_dump() == explicit.model_dump()

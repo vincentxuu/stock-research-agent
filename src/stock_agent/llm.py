@@ -117,9 +117,7 @@ def _usage_from_message(message: object) -> Usage:
     cache_read = _nonnegative_int(raw.get("cache_read_input_tokens"))
     cache_creation = _nonnegative_int(raw.get("cache_creation_input_tokens"))
     input_tokens = (
-        regular + (cache_read or 0) + (cache_creation or 0)
-        if regular is not None
-        else None
+        regular + (cache_read or 0) + (cache_creation or 0) if regular is not None else None
     )
     return Usage(
         input_tokens=input_tokens,
@@ -184,9 +182,7 @@ def _parse_cli_output(raw: str, requested_model: str | None = None) -> ProviderO
             input_tokens=_nonnegative_int(usage.get("input_tokens")),
             output_tokens=_nonnegative_int(usage.get("output_tokens")),
             cache_read_input_tokens=_nonnegative_int(usage.get("cache_read_input_tokens")),
-            cache_creation_input_tokens=_nonnegative_int(
-                usage.get("cache_creation_input_tokens")
-            ),
+            cache_creation_input_tokens=_nonnegative_int(usage.get("cache_creation_input_tokens")),
         ),
         cost_usd=float(result["total_cost_usd"])
         if isinstance(result.get("total_cost_usd"), int | float)

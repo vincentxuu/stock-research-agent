@@ -47,12 +47,10 @@ def _classify_llm(
     numbered = "\n".join(f"{i}. {p.get('text', '')[:200]}" for i, p in enumerate(posts))
     prompt = (
         "以下是台股相關社群貼文。逐則判斷情緒：1=看多、0=中性、-1=看空。"
-        '只回傳 JSON 陣列（例：[1,0,-1]），長度必須等於貼文數，不要任何其他文字。\n\n'
+        "只回傳 JSON 陣列（例：[1,0,-1]），長度必須等於貼文數，不要任何其他文字。\n\n"
         f"{numbered}"
     )
-    generation = llm.generate_result(
-        prompt, role="analyst", timeout=120, config=model_config
-    )
+    generation = llm.generate_result(prompt, role="analyst", timeout=120, config=model_config)
     if generation is None or generation.content is None:
         return None, generation
     raw = generation.content
@@ -102,17 +100,13 @@ def analyze_sentiment_with_trace(
             ),
             None,
         )
-    labels, generation = (
-        _classify_llm(posts, model_config) if use_llm else (None, None)
-    )
+    labels, generation = _classify_llm(posts, model_config) if use_llm else (None, None)
     method = "llm" if labels is not None else "lexicon"
     if labels is None:
         labels = [_classify_lexicon(p.get("text", "")) for p in posts]
     pos, neg = labels.count(1), labels.count(-1)
     snippets = [
-        p.get("text", "")[:80]
-        for p, label in zip(posts, labels)
-        if label != 0
+        p.get("text", "")[:80] for p, label in zip(posts, labels, strict=True) if label != 0
     ][:3]
     return (
         SentimentReport(

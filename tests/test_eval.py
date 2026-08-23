@@ -1,9 +1,10 @@
+import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from stock_agent.eval import GoldenCase, evaluate_case, load_cases, run_eval
+from stock_agent.eval import GoldenCase, evaluate_case, run_eval
 
 
 def _ohlcv() -> pd.DataFrame:
@@ -58,6 +59,16 @@ def test_summary_excludes_stale_labels_from_accuracy():
     assert summary.inconsistent_labels == ["stale"]
 
 
-def test_repository_has_ten_unique_golden_cases():
-    cases = load_cases(Path("evals/golden_cases.jsonl"))
+def test_repository_keeps_ten_unique_legacy_golden_cases():
+    """The 10 original point-in-time cases stay intact alongside the newer
+    M5.4 deterministic rows (which carry a ``category`` field instead)."""
+    rows = [
+        json.loads(line)
+        for line in Path("evals/golden_cases.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    legacy_rows = [row for row in rows if "category" not in row]
+    cases = [GoldenCase(**row) for row in legacy_rows]
     assert len(cases) == 10
+    assert len({case.id for case in cases}) == 10
+    assert all(case.expected_outcome in {"up", "flat", "down"} for case in cases)

@@ -64,6 +64,10 @@ def load_cases(path: Path) -> list[GoldenCase]:
     for line_no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not raw.strip():
             continue
+        # M5.4 harness rows (EvalCase with a 'category') share this file;
+        # they are loaded by eval_harness.load_deterministic_cases instead.
+        if "category" in json.loads(raw):
+            continue
         try:
             cases.append(GoldenCase.model_validate_json(raw))
         except ValueError as exc:

@@ -192,13 +192,9 @@ def walk_forward_run(
     elif len(folds) < 3:
         warnings.append(f"僅 {len(folds)} 個 walk-forward folds，穩定性不足")
     if len(all_oos_returns) < MIN_TRADES:
-        warnings.append(
-            f"OOS 僅 {len(all_oos_returns)} 筆交易（<{MIN_TRADES}），統計不具代表性"
-        )
+        warnings.append(f"OOS 僅 {len(all_oos_returns)} 筆交易（<{MIN_TRADES}），統計不具代表性")
     if data_source.startswith("yfinance"):
-        warnings.append(
-            "Yahoo adjusted data is re-fetched, not a point-in-time vintage snapshot"
-        )
+        warnings.append("Yahoo adjusted data is re-fetched, not a point-in-time vintage snapshot")
 
     data_hash = hashlib.sha256(
         pd.util.hash_pandas_object(df, index=True).values.tobytes()
@@ -227,9 +223,7 @@ def walk_forward_run(
 def write_run_card(card: RunCard, output_dir: Path) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = "".join(character for character in card.created_at if character.isdigit())
-    path = output_dir / (
-        f"{card.symbol}-{card.data_end}-{timestamp}-{card.data_sha256[:8]}.json"
-    )
+    path = output_dir / (f"{card.symbol}-{card.data_end}-{timestamp}-{card.data_sha256[:8]}.json")
     path.write_text(
         json.dumps(card.model_dump(), ensure_ascii=False, indent=2),
         encoding="utf-8",

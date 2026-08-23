@@ -15,7 +15,15 @@ from stock_agent import llm
 from stock_agent.config import load_project_env
 from stock_agent.graph.build import build_graph
 from stock_agent.graph.state import ResearchState
-from stock_agent.observability import export_langfuse, summarize_cost
+from stock_agent.observability import export_langfuse, export_review_scores, summarize_cost
+from stock_agent.planning import PlanError, build_plan
+from stock_agent.reviews import (
+    REASON_CODES,
+    SCORE_KEYS,
+    ResearchReview,
+    ReviewStore,
+    sanitize_review_summary,
+)
 from stock_agent.tools.market_data import fetch_ohlcv
 from stock_agent.tools.walk_forward import WalkForwardConfig, walk_forward_run, write_run_card
 
@@ -24,6 +32,18 @@ console = Console()
 
 SYMBOL_ARG = typer.Argument(..., help="台股代號，例如 2330")
 QUESTION_OPT = typer.Option("", "--question", "-q", help="自然語言問題")
+OBJECTIVE_OPT = typer.Option(None, "--objective", help="研究目標（寫入執行計畫）")
+REQUIRE_EVIDENCE_OPT = typer.Option(
+    [],
+    "--require-evidence",
+    help="需要的證據類型，可重複：market / documents / sentiment / fundamental",
+)
+MAX_COST_OPT = typer.Option(None, "--max-cost", help="成本上限（USD）")
+APPROVE_PLAN_OPT = typer.Option(
+    False,
+    "--approve-plan",
+    help="核准執行計畫；含外部搜尋或高成本模型的計畫未核准時會拒絕執行",
+)
 RUNS_DIR_OPT = typer.Option(Path("runs"), "--runs-dir", help="決策紀錄輸出目錄")
 CARDS_DIR_OPT = typer.Option(Path("run_cards"), "--output-dir", help="Run card 輸出目錄")
 ANALYST_MODEL_OPT = typer.Option(None, "--analyst-model", help="LLM analyst 快速模型")
@@ -40,6 +60,10 @@ def main() -> None:
 def research(
     symbol: str = SYMBOL_ARG,
     question: str = QUESTION_OPT,
+    objective: str | None = OBJECTIVE_OPT,
+    require_evidence: list[str] = REQUIRE_EVIDENCE_OPT,
+    max_cost: float | None = MAX_COST_OPT,
+    approve_plan: bool = APPROVE_PLAN_OPT,
     runs_dir: Path = RUNS_DIR_OPT,
     analyst_model: str | None = ANALYST_MODEL_OPT,
     synthesis_model: str | None = SYNTHESIS_MODEL_OPT,
@@ -51,14 +75,29 @@ def research(
         analyst_model=analyst_model or env_config.analyst_model,
         synthesis_model=synthesis_model or env_config.synthesis_model,
     )
-    graph = build_graph(model_config)
-    result = graph.invoke(
-        ResearchState(
-            symbol=symbol,
-            question=question,
-            decision_log_dir=str(runs_dir),
-        )
+    request_state = ResearchState(
+        symbol=symbol,
+        question=question,
+        request_objective=objective,
+        required_evidence=tuple(require_evidence),
+        max_cost_usd=max_cost,
+        plan_approved=approve_plan,
+        decision_log_dir=str(runs_dir),
     )
+    # M5.1: deterministic fail closed at the boundary — build the plan first,
+    # refuse unapproved high-cost runs before any tool or model executes.
+    try:
+        plan = build_plan(request_state)
+    except PlanError as exc:
+        console.print(f"[red]無法建立執行計畫（fail closed）：{exc}[/red]")
+        raise typer.Exit(code=2) from exc
+    if plan.needs_approval and not approve_plan:
+        console.print("[red]此研究計畫包含外部搜尋或高成本模型步驟，計畫未核准，已拒絕執行。[/red]")
+        console.print_json(plan.model_dump_json(indent=2))
+        console.print("確認無誤後加上 --approve-plan 重新執行以核准此計畫。")
+        raise typer.Exit(code=3)
+    graph = build_graph(model_config)
+    result = graph.invoke(request_state.model_copy(update={"research_plan": plan}))
     console.print(Markdown(result["report"]))
     if result["errors"]:
         console.print(f"[yellow]警告：{'; '.join(result['errors'])}[/yellow]")
@@ -79,6 +118,11 @@ def research(
         )
         snapshot = result.get("snapshot")
         report_validation = result.get("report_validation")
+        # M7.1: persist the execution-contract chain (ids only — the
+        # artifact/evaluation objects stay in the audit trail, and no
+        # ApprovalDecision ever reaches the graph).
+        run_artifact = result.get("artifact")
+        run_evaluation = result.get("evaluation")
         payload = {
             "schema_version": 3,
             "created_at": created_at,
@@ -105,12 +149,22 @@ def research(
                 "langfuse": langfuse_export,
             },
             "report": result["report"],
+            "execution": {
+                "artifact_id": run_artifact.artifact_id if run_artifact is not None else None,
+                "evaluation_id": run_evaluation.evaluation_id
+                if run_evaluation is not None
+                else None,
+                "hard_failures": list(run_evaluation.hard_failures())
+                if run_evaluation is not None
+                else None,
+            },
         }
         out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         console.print(f"[dim]決策已落盤：{out}[/dim]")
         if langfuse_export["status"] == "exported":
             console.print(
-                f"[dim]Langfuse trace：{langfuse_export.get('trace_url') or langfuse_export['trace_id']}[/dim]"
+                "[dim]Langfuse trace："
+                f"{langfuse_export.get('trace_url') or langfuse_export['trace_id']}[/dim]"
             )
         elif langfuse_export["enabled"]:
             console.print(
@@ -186,6 +240,140 @@ def trace(run_file: Path = TRACE_RUN_ARG) -> None:
     )
     exporter = observability["langfuse"]
     console.print(f"[bold]Langfuse[/bold] {exporter['status']}")
+
+
+STORE_DIR_OPT = typer.Option(Path("runs") / "reviews", "--store-dir", help="Review JSONL 儲存目錄")
+REASON_OPT = typer.Option([], "--reason", help=f"原因碼，可重複：{REASON_CODES}")
+INVALID_FACT_OPT = typer.Option([], "--invalid-fact", help="無效 fact id，可重複")
+MISSING_EVIDENCE_OPT = typer.Option([], "--missing-evidence", help="缺少的證據，可重複")
+SCORE_OPT = typer.Option([], "--score", help="name=value（0..1），可重複")
+
+
+def _parse_scores(pairs: list[str]) -> dict[str, float]:
+    scores: dict[str, float] = {}
+    for pair in pairs:
+        key, separator, raw_value = pair.partition("=")
+        if not separator or key not in SCORE_KEYS:
+            raise typer.BadParameter(f"--score 需 name=value，name ∈ {SCORE_KEYS}")
+        try:
+            scores[key] = float(raw_value)
+        except ValueError as exc:
+            raise typer.BadParameter(f"--score {pair} 不是數字") from exc
+    return scores
+
+
+@app.command("review")
+def review(
+    run_file: Path = TRACE_RUN_ARG,
+    reviewer: str = typer.Option(..., "--reviewer", help="審查者名稱"),
+    verdict: str = typer.Option(..., "--verdict", help="accept / revise / reject"),
+    reason: list[str] = REASON_OPT,
+    comment: str = typer.Option("", "--comment", help="自由文字意見（僅存 review，不進 prompt）"),
+    invalid_fact: list[str] = INVALID_FACT_OPT,
+    missing_evidence_opt: list[str] = MISSING_EVIDENCE_OPT,
+    score: list[str] = SCORE_OPT,
+    parent_run: str | None = typer.Option(
+        None, "--parent-run", help="上游 run id（revision lineage）"
+    ),
+    store_dir: Path = STORE_DIR_OPT,
+) -> None:
+    """對已落盤的 run JSON 建立人工審查紀錄；不覆寫原始報告。"""
+    load_project_env()
+    try:
+        json.loads(run_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"run artifact 不是合法 JSON：{exc}") from exc
+    try:
+        review_obj = ResearchReview(
+            run_id=run_file.stem,
+            parent_run_id=parent_run,
+            reviewer=reviewer,
+            verdict=verdict,
+            reason_codes=tuple(reason),
+            comment=comment,
+            invalid_fact_ids=tuple(invalid_fact),
+            missing_evidence=tuple(missing_evidence_opt),
+            scores=_parse_scores(score),
+        )
+    except Exception as exc:
+        console.print(f"[red]審查欄位驗證失敗：{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+    stored = ReviewStore(store_dir).append(review_obj)
+    langfuse_result = export_review_scores(None, stored)
+    console.print(f"[green]已記錄審查[/green] review_id={stored.review_id}")
+    if langfuse_result.get("enabled"):
+        console.print(
+            f"[dim]Langfuse review scores：{langfuse_result.get('status')}"
+            + (f" trace={langfuse_result['trace_id']}" if langfuse_result.get("trace_id") else "")
+            + "[/dim]"
+        )
+    if stored.parent_run_id:
+        console.print(
+            f"[dim]Lineage：run={stored.run_id} ← parent_run={stored.parent_run_id}[/dim]"
+        )
+    else:
+        console.print(f"[dim]Lineage：run={stored.run_id}（root）[/dim]")
+
+
+@app.command("reviews")
+def reviews(
+    run_id: str = typer.Argument(..., help="Run id（run JSON 檔名主檔名）"),
+    store_dir: Path = STORE_DIR_OPT,
+) -> None:
+    """列出某 run 的審查紀錄與 sanitized summary。"""
+    store = ReviewStore(store_dir)
+    found = store.list_for_run(run_id)
+    for item in found:
+        reasons = ",".join(item.reason_codes) or "-"
+        scores_text = " ".join(f"{k}={v:.2f}" for k, v in sorted(item.scores.items())) or "-"
+        console.print(
+            f"- {item.review_id}｜{item.verdict}｜{item.reviewer}｜reasons={reasons}｜{scores_text}"
+        )
+        if item.comment:
+            console.print(f"  [dim]comment：{item.comment}[/dim]")
+    console.print(sanitize_review_summary(found))
+    for warning in store.warnings:
+        console.print(f"[yellow]警告:{warning}[/yellow]")
+
+
+DEMO_STORE_DIR_OPT = typer.Option(
+    None, "--store-dir", help="Demo run 與 review 紀錄輸出目錄（預設 runs/demo-smoke）"
+)
+
+
+@app.command("demo")
+def demo(
+    store_dir: Path | None = DEMO_STORE_DIR_OPT,
+) -> None:
+    """M5.5 固定離線 replay demo：需求→plan→人工批准→來源→PIT 回測→citation 報告
+    →Quant reject→補證據 revision。
+
+    全程不連網、不呼叫 LLM（使用 evals/demo_fixtures/ 的固定資料快照），
+    適合現場演示：上游 API 不穩也不會影響結果。
+    """
+    from stock_agent.demo import run_demo
+
+    transcript = run_demo(store_dir=store_dir)
+    for name, summary in transcript.steps:
+        console.print(f"[bold cyan]== {name} ==[/bold cyan]")
+        console.print(summary)
+        console.print()
+    console.print("[bold]Lineage 與 gate 狀態[/bold]")
+    console.print(
+        f"[dim]run={transcript.run_id} ← review={transcript.review_id}"
+        f" → revision={transcript.revision_run_id}[/dim]"
+    )
+    if transcript.evaluation_passed:
+        gate_state = "passed"
+    else:
+        gate_state = "hard gates 未過（fail-closed，僅能經 revision 清除）：" + ", ".join(
+            transcript.hard_failures
+        )
+    console.print(f"[dim]evaluation gate：{gate_state}[/dim]")
+    console.print(
+        f"[dim]citation：{transcript.citation_status_first} → "
+        f"{transcript.citation_status_revision}｜artifact_id={transcript.artifact_id}[/dim]"
+    )
 
 
 if __name__ == "__main__":

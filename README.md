@@ -15,10 +15,10 @@
 </div>
 
 A LangGraph multi-agent research system for Taiwan stocks: a supervisor fans out
-technical / sentiment / fundamentals analysts **in parallel**, and synthesis
-aggregates their findings with mandatory counter-arguments — but every LLM
-conclusion must first survive a historical backtest of the same signal. A
-conclusion that history has not validated is an opinion, not research.
+technical / sentiment / fundamental / chips / events analysts **in parallel**, and synthesis
+reasons in English but emits Traditional Chinese only (OpenCC s2twp post-pass) with mandatory
+counter-arguments — but every LLM conclusion must first survive a historical backtest of the
+same signal. A conclusion that history has not validated is an opinion, not research.
 
 On top of that, the project is evolving into a **Quant Research Copilot loop**:
 research request → plan approval → verifiable sources → backtest
@@ -130,6 +130,25 @@ interactive docs at `GET /docs`. Cloudflare Containers live health check:
 `/research` requires a Bearer token; the public service currently runs with
 `STOCK_AGENT_NO_LLM=1` to avoid unexpected LLM spend. Docker and public
 deployment boundaries are covered in [`docs/deployment.md`](docs/deployment.md).
+
+## Demo: three run modes (M5.5)
+
+| Mode | What runs | When to use |
+| --- | --- | --- |
+| Live data demo | Real LLM + live yfinance / FinMind / web search via `stock-agent research` | Daily research; needs network, credentials, and stable upstream APIs |
+| **Fixed replay demo** | The full loop offline: frozen `2026-08-21` data snapshot, deterministic template synthesis, zero LLM spend | Interviews / stage demos — upstream flakiness cannot break it |
+| Public no-LLM deployment | Cloudflare Containers with `STOCK_AGENT_NO_LLM=1` | Public API visitors get rule-based reports only |
+
+The fixed replay demo walks 需求 → plan → 人工批准 → tools／來源 → PIT 回測 →
+citation 報告 → Quant reject → 補證據 revision → sanitized review summary in
+seconds, fully deterministic:
+
+```bash
+uv run stock-agent demo --store-dir /tmp/demo-smoke
+```
+
+Every step prints a section header; fixtures live in `evals/demo_fixtures/`,
+and review comments stay in the append-only store — never in prompts.
 
 ## Deploy to Cloudflare
 
@@ -375,9 +394,10 @@ labeling) — while the equity backtest path remains byte-for-byte unchanged.
   sources, append-only review loop, agent eval harness, M7.1 execution
   contracts + evaluation gate, QuantConnect compile/backtest adapter + paper
   grant/monitor, and a first Shioaji simulation adapter.
-- Next: splitting the API into two-phase plan/execute endpoints, the M5.5
-  interview demo scenario, and a manual walkthrough of the QuantConnect platform
-  flow.
+- Next: splitting the API into two-phase plan/execute endpoints, wiring the
+  human-approval interrupt into the graph (M7.2 wire-in step 3), and a manual
+  walkthrough of the QuantConnect platform flow (see
+  `docs/dispatch-platform-setup.md`).
 
 | Milestone | Status | Contents |
 |---|---|---|
@@ -385,7 +405,7 @@ labeling) — while the equity backtest path remains byte-for-byte unchanged.
 | M1 three analysts in parallel | ✅ | technical / sentiment / fundamental fan out in one superstep, join edge fan-in |
 | M2 backtest accountability | ✅ | Backtest node, Taiwan costs, PIT, decision persistence, deterministic ATR target/stop policy |
 | M3 polish | ✅ | Eval, walk-forward, reflection, dual models, Langfuse traces/cost, FastAPI, public Cloudflare Containers deployment, and demo all complete |
-| M4 trustworthy output + futures | ✅ | Hash-addressed evidence snapshot, numeric citation guard (schema v3); FinMind TaiwanFuturesDaily + futures cost model complete |
+| M4 trustworthy output + futures + TW-native analysts | ✅ | Hash-addressed evidence snapshot, numeric citation guard (schema v3); FinMind TaiwanFuturesDaily + futures cost model; chips analyst (institutional flows / margin / borrow) + event monitor (disposition / dividend / conference) wired as parallel analysts; synthesis reasons in English and emits Traditional-Chinese-only reports with an OpenCC s2twp post-pass |
 | M5 Copilot loop | 🟨 | Execution-plan contract, verifiable document sources, review loop, and agent eval harness landed; two-phase API and demo scenario in progress |
 | M7 execution boundary | 🟨 | M7.1 contracts + evaluation gate done; QuantConnect and Shioaji simulation adapters at first version |
 
@@ -396,6 +416,7 @@ Detailed milestones and planning live in [PLAN.md](PLAN.md).
 - [Architecture (design decisions and trust boundaries)](docs/architecture.md)
 - [M7.1 Execution contracts (contract details)](docs/m7.1-contracts.md)
 - [QuantConnect API notes (paper limitations and semantics)](docs/quantconnect-api-notes.md)
+- [Dispatch platform setup (QC / Shioaji 申請與憑證)](docs/dispatch-platform-setup.md)
 - [Deployment (Docker and Cloudflare boundaries)](docs/deployment.md)
 - [Similar projects (benchmarking)](docs/similar-projects.md)
 - [PLAN.md (milestones and backlog)](PLAN.md)

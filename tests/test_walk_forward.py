@@ -42,12 +42,16 @@ def _config() -> WalkForwardConfig:
 def test_fold_boundaries_are_exact_and_oos_windows_do_not_overlap():
     card = walk_forward_run("TEST", _ohlcv(), _config(), created_at="2026-08-22T12:00:00+08:00")
     assert len(card.folds) == 5
-    for current, following in zip(card.folds, card.folds[1:]):
+    for current, following in zip(card.folds, card.folds[1:], strict=False):
         assert pd.Timestamp(current.train_end) < pd.Timestamp(current.test_start)
         assert pd.Timestamp(current.test_end) < pd.Timestamp(following.test_start)
     for fold in card.folds:
         assert all(
-            fold.test_start <= trade.signal_date < trade.entry_date <= trade.exit_date <= fold.test_end
+            fold.test_start
+            <= trade.signal_date
+            < trade.entry_date
+            <= trade.exit_date
+            <= fold.test_end
             for trade in fold.test_trades
         )
 
@@ -87,9 +91,7 @@ def test_incomplete_tail_trade_is_not_shortened(monkeypatch):
 
 
 def test_short_history_returns_serializable_warning_card(tmp_path):
-    card = walk_forward_run(
-        "TEST", _ohlcv(90), _config(), created_at="2026-08-22T12:00:00+08:00"
-    )
+    card = walk_forward_run("TEST", _ohlcv(90), _config(), created_at="2026-08-22T12:00:00+08:00")
     assert card.folds == []
     assert card.out_of_sample_n_trades == 0
     assert card.warnings
